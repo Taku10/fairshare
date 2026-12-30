@@ -6,6 +6,7 @@ import ChatSection from "./components/ChatSection";
 import ChoresSection from "./components/ChoresSection";
 import ExpensesSection from "./components/ExpensesSection";
 import Button from "./components/Button";
+import HouseholdSettings from "./components/HouseholdSettings";
 import HouseholdInvites from "./components/HouseholdInvites";
 import HouseholdOnboarding from "./components/HouseholdOnboarding";
 import PageHeader from "./components/PageHeader";
@@ -20,6 +21,7 @@ function FairShareApp() {
   const [showProfile, setShowProfile] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef(null);
+  const profileDialog = useRef(null);
   const [profile, setProfile] = useState(null);
   const [households, setHouseholds] = useState([]);
   const [activeHouseholdId, setActiveHouseholdId] = useState("");
@@ -91,6 +93,14 @@ function FairShareApp() {
     };
   }, [profileMenuOpen]);
 
+  useEffect(() => {
+    if (showProfile) profileDialog.current.showModal();
+  }, [showProfile]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab, activeHouseholdId]);
+
   const activeHousehold = useMemo(
     () => households.find((household) => household._id === activeHouseholdId) || null,
     [households, activeHouseholdId]
@@ -125,7 +135,9 @@ function FairShareApp() {
   }
 
   const handleProfileClose = () => {
+    profileDialog.current.close();
     setShowProfile(false);
+    profileMenuRef.current?.querySelector("button")?.focus();
     loadProfile(); // Refresh profile data when modal closes
   };
 
@@ -135,6 +147,7 @@ function FairShareApp() {
     expenses: { title: "Expenses", description: "Track shared costs and balances." },
     calendar: { title: "Calendar", description: "See household events and bill reminders." },
     roommates: { title: "Members", description: "Manage people in this household." },
+    settings: { title: "Settings", description: "Manage your household and membership." },
     chat: { title: "Chat", description: "Keep in touch with your household." },
   }[activeTab];
 
@@ -145,10 +158,12 @@ function FairShareApp() {
     { id: "calendar", label: "Calendar" },
     { id: "roommates", label: "Members" },
     { id: "chat", label: "Chat" },
+    { id: "settings", label: "Settings" },
   ];
 
   return (
     <div className="app-container app-shell">
+      <a className="skip-link" href="#main-content">Skip to content</a>
       <header className="app-header">
         <div className="header-content">
           <div className="app-header__inner">
@@ -186,6 +201,7 @@ function FairShareApp() {
                 <button
                   type="button"
                   className="profile-menu__trigger"
+                  aria-label="Account menu"
                   aria-expanded={profileMenuOpen}
                   aria-controls="profile-menu-panel"
                   onClick={() => setProfileMenuOpen((open) => !open)}
@@ -250,14 +266,15 @@ function FairShareApp() {
 
       {/* Profile Modal */}
       {showProfile && (
-        <div 
-          className="profile-dialog-overlay"
-          onClick={() => setShowProfile(false)}
+        <dialog
+          ref={profileDialog}
+          className="profile-dialog"
+          aria-label="Edit profile"
+          onCancel={handleProfileClose}
+          onClick={event => {
+            if (event.target === event.currentTarget) handleProfileClose();
+          }}
         >
-          <div 
-            className="profile-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
             <button
               type="button"
               className="profile-dialog__close"
@@ -267,11 +284,10 @@ function FairShareApp() {
               ×
             </button>
             <ProfileSection onClose={handleProfileClose} />
-          </div>
-        </div>
+        </dialog>
       )}
 
-      <main className="content">
+      <main className="content" id="main-content" tabIndex={-1}>
         {showOnboarding ? (
           <HouseholdOnboarding onComplete={(householdId) => {
             setActiveTab("overview");
@@ -308,6 +324,7 @@ function FairShareApp() {
         )}
         {activeHousehold && activeTab === "expenses" && (
           <ExpensesSection
+            currentUserId={profile?._id}
             key={`expenses-${activeHouseholdId}`}
             householdId={activeHouseholdId}
             roommates={activeHousehold.members || []}
@@ -324,6 +341,7 @@ function FairShareApp() {
         )}
         {activeHousehold && activeTab === "roommates" && (
           <RoommatesSection
+            ownerId={activeHousehold.createdBy?._id || activeHousehold.createdBy}
             key={`members-${activeHouseholdId}`}
             householdId={activeHouseholdId}
             roommates={activeHousehold.members || []}
@@ -333,12 +351,22 @@ function FairShareApp() {
             onMembersChanged={() => loadHouseholds()}
           />
         )}
+        {activeHousehold && activeTab === "settings" && (
+          <HouseholdSettings
+            key={activeHouseholdId}
+            household={activeHousehold}
+            currentUserId={profile?._id}
+            isOwner={isHouseholdOwner}
+            onHouseholdAccessError={handleHouseholdAccessError}
+            onHouseholdChanged={() => loadHouseholds()}
+          />
+        )}
         {activeHousehold && activeTab === "chat" && (
           <ChatSection
             key={`chat-${activeHouseholdId}`}
             householdId={activeHouseholdId}
             household={activeHousehold}
-            currentUser={currentUser}
+            currentUserId={profile?._id}
             onHouseholdAccessError={handleHouseholdAccessError}
           />
         )}

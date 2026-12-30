@@ -145,23 +145,65 @@ router.put('/:householdId', requireHouseholdMembership, requireHouseholdRole('ow
       return res.status(400).json({ error: 'A household name up to 100 characters is required' });
     }
     const updated = await Household.findOneAndUpdate(
-      { _id: req.household._id },
+      { _id: req.household._id, createdBy: req.user.roommateId },
       { $set: { name } },
       { new: true, runValidators: true }
     )
       .populate('members', PEOPLE_FIELDS)
       .populate('createdBy', PEOPLE_FIELDS);
+    if (!updated) return res.status(409).json({ error: 'Household ownership changed.' });
     res.json(present(updated, 'owner'));
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
 });
 
+// Keep the owner pointer and both roles in one transaction. A failed check
+// aborts all writes, including when membership changed after authorization.
+router.post('/:householdId/transfer', requireHouseholdMembership, requireHouseholdRole('owner'), async (req, res) => {
+  const userId = req.body?.userId;
+  const owner = req.user.roommateId;
+  const householdId = req.household._id;
+  if (!isId(userId) || userId.toLowerCase() === String(owner).toLowerCase()) {
+    return res.status(400).json({ error: 'Choose another member of this household.' });
+  }
+
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      const membership = { householdId, status: 'active' };
+      const promoted = await HouseholdMembership.updateOne(
+        { ...membership, userId, role: 'member' }, { $set: { role: 'owner' } }, { session }
+      );
+      if (!promoted.matchedCount) throw new TransferConflict();
+      const demoted = await HouseholdMembership.updateOne(
+        { ...membership, userId: owner, role: 'owner' }, { $set: { role: 'member' } }, { session }
+      );
+      if (!demoted.matchedCount) throw new TransferConflict();
+      const updated = await Household.updateOne(
+        { _id: householdId, createdBy: owner, members: userId },
+        { $set: { createdBy: userId, codeExpiresAt: new Date() } },
+        { session }
+      );
+      if (!updated.matchedCount) throw new TransferConflict();
+    });
+    res.json({ message: 'Ownership transferred' });
+  } catch (err) {
+    if (err instanceof TransferConflict) {
+      return res.status(409).json({ error: 'Membership changed. Refresh and choose an active member.' });
+    }
+    res.status(503).json({ error: 'Ownership transfer unavailable. Refresh to verify the current owner.' });
+  }
+});
+
+class TransferConflict extends Error {}
+
 // Delete a household (owner only). Memberships go with it.
 router.delete('/:householdId', requireHouseholdMembership, requireHouseholdRole('owner'), async (req, res) => {
   try {
+    const deleted = await Household.findOneAndDelete({ _id: req.household._id, createdBy: req.user.roommateId });
+    if (!deleted) return res.status(409).json({ error: 'Household ownership changed.' });
+    req.app.locals.revokeChat?.(req.household._id);
     await HouseholdMembership.deleteMany({ householdId: req.household._id });
-    await Household.findOneAndDelete({ _id: req.household._id });
     res.json({ message: 'Household deleted' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete household' });
@@ -172,7 +214,8 @@ router.delete('/:householdId', requireHouseholdMembership, requireHouseholdRole(
 router.post('/:householdId/invite', requireHouseholdMembership, requireHouseholdRole('owner'), async (req, res) => {
   try {
     const invite = newInvite();
-    await Household.updateOne({ _id: req.household._id }, { $set: invite });
+    const updated = await Household.updateOne({ _id: req.household._id, createdBy: req.user.roommateId }, { $set: invite });
+    if (!updated.matchedCount) return res.status(409).json({ error: 'Household ownership changed.' });
     res.json(invite);
   } catch (err) {
     res.status(500).json({ error: 'Failed to create invite' });
@@ -182,7 +225,8 @@ router.post('/:householdId/invite', requireHouseholdMembership, requireHousehold
 // Revoke the current invite code (owner only)
 router.delete('/:householdId/invite', requireHouseholdMembership, requireHouseholdRole('owner'), async (req, res) => {
   try {
-    await Household.updateOne({ _id: req.household._id }, { $set: { codeExpiresAt: new Date() } });
+    const updated = await Household.updateOne({ _id: req.household._id, createdBy: req.user.roommateId }, { $set: { codeExpiresAt: new Date() } });
+    if (!updated.matchedCount) return res.status(409).json({ error: 'Household ownership changed.' });
     res.json({ message: 'Invite revoked' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to revoke invite' });
@@ -209,10 +253,14 @@ router.delete('/:householdId/members/:userId', requireHouseholdMembership, async
     });
     if (!target) return res.status(404).json({ error: 'Member not found' });
     if (target.role === 'owner') {
-      return res.status(400).json({ error: 'The owner cannot be removed. Delete the household instead.' });
+      return res.status(400).json({ error: 'Transfer ownership before leaving the household.' });
     }
 
-    await HouseholdMembership.deleteOne({ householdId: req.household._id, userId });
+    const removed = await HouseholdMembership.deleteOne({
+      householdId: req.household._id, userId, role: 'member', status: 'active',
+    });
+    if (!removed.deletedCount) return res.status(409).json({ error: 'Membership changed. Refresh and try again.' });
+    req.app.locals.revokeChat?.(req.household._id, userId);
     await Household.updateOne({ _id: req.household._id }, { $pull: { members: userId } });
     res.json({ message: 'Member removed' });
   } catch (err) {

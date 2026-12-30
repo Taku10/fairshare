@@ -260,3 +260,24 @@ test('socket: ignores empty, non-string, and malformed payloads', async (t) => {
   }
   assert.equal(messages.length, 0);
 });
+
+test('ending membership evicts only that member from household chat', () => {
+  const { revokeChat } = require('../sockets/chat');
+  const room = String(householdA);
+  const a = fakeSocket(userA);
+  const b = fakeSocket(userB);
+  for (const socket of [a, b]) {
+    socket.join(room);
+    socket.leave = name => socket.rooms.delete(name);
+  }
+  const io = { sockets: {
+    adapter: { rooms: new Map([[room, new Set(['a', 'b'])]]) },
+    sockets: new Map([['a', a], ['b', b]]),
+  } };
+  revokeChat(io, householdA, userA);
+  assert.equal(a.rooms.has(room), false);
+  assert.deepEqual(a.emitted, [['errorMessage', 'Household not found']]);
+  assert.equal(b.rooms.has(room), true);
+  revokeChat(io, householdA);
+  assert.equal(b.rooms.has(room), false);
+});

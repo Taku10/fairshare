@@ -9,7 +9,7 @@ const rateLimit = require('express-rate-limit');
 
 const admin = require('./firebaseAdmin');
 const Roommate = require('./models/Roommate');
-const { registerChatHandlers } = require('./sockets/chat');
+const { registerChatHandlers, revokeChat } = require('./sockets/chat');
 const { isDevAuthBypassEnabled } = require('./utils/devAuth');
 
 const app = express();
@@ -97,6 +97,8 @@ const io = new Server(server, {
     credentials: true,
   },
 });
+
+app.locals.revokeChat = (householdId, userId) => revokeChat(io, householdId, userId);
 
 // socket.io auth using Firebase token
 io.use(async (socket, next) => {

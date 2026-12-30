@@ -176,8 +176,8 @@ function ProfileSection({ onClose }) {
                 Update your profile information and settings
             </p>
 
-            {error && <div className="message message-error">{error}</div>}
-            {success && <div className="message message-success">{success}</div>}
+            {error && <div role="alert" className="message message-error">{error}</div>}
+            {success && <div role="status" className="message message-success">{success}</div>}
 
             {/* Profile Picture */}
             <div style={{ marginBottom: "2rem", textAlign: "center" }}>
@@ -207,7 +207,7 @@ function ProfileSection({ onClose }) {
                     type="file"
                     accept="image/*"
                     onChange={handleImageChange}
-                    style={{ display: "none" }}
+                    className="visually-hidden"
                 />
             </div>
 
@@ -218,10 +218,10 @@ function ProfileSection({ onClose }) {
                 </h3>
                 <div className="form-group" style={{ flexDirection: "column" }}>
                     <div style={{ width: "100%" }}>
-                        <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
+                        <label htmlFor="profile-display-name" style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
                             Display Name
                         </label>
-                        <input
+                        <input id="profile-display-name"
                             type="text"
                             placeholder="Your name"
                             value={displayName}
@@ -231,10 +231,10 @@ function ProfileSection({ onClose }) {
                         />
                     </div>
                     <div style={{ width: "100%" }}>
-                        <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
+                        <label htmlFor="profile-email" style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
                             Email (cannot be changed)
                         </label>
-                        <input
+                        <input id="profile-email"
                             type="email"
                             value={profile?.email || ""}
                             disabled
@@ -243,10 +243,10 @@ function ProfileSection({ onClose }) {
                         />
                     </div>
                     <div style={{ width: "100%" }}>
-                        <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
+                        <label htmlFor="profile-bio" style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
                             Bio
                         </label>
-                        <textarea
+                        <textarea id="profile-bio"
                             placeholder="Tell your roommates about yourself..."
                             value={bio}
                             onChange={(e) => setBio(e.target.value)}
@@ -271,10 +271,10 @@ function ProfileSection({ onClose }) {
                 </h3>
                 <div className="form-group" style={{ flexDirection: "column" }}>
                     <div style={{ width: "100%" }}>
-                        <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
+                        <label htmlFor="profile-new-password" style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
                             New Password
                         </label>
-                        <input
+                        <input id="profile-new-password"
                             type="password"
                             placeholder="At least 6 characters"
                             value={newPassword}
@@ -284,10 +284,10 @@ function ProfileSection({ onClose }) {
                         />
                     </div>
                     <div style={{ width: "100%" }}>
-                        <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
+                        <label htmlFor="profile-confirm-password" style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", color: "var(--text-light)" }}>
                             Confirm New Password
                         </label>
-                        <input
+                        <input id="profile-confirm-password"
                             type="password"
                             placeholder="Re-enter your password"
                             value={confirmPassword}

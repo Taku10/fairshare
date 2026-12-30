@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { apiDelete, apiPost } from "../api";
+import MembershipDialog from "./MembershipDialog";
 import Button from "./Button";
 import Card from "./Card";
 import StatusMessage from "./StatusMessage";
 
 function HouseholdInvites({ household, onChange, onAccessError }) {
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState("");
   const [notice, setNotice] = useState(null);
   const active = household.code && new Date(household.codeExpiresAt) > new Date();
 
@@ -19,7 +21,7 @@ function HouseholdInvites({ household, onChange, onAccessError }) {
   }
 
   async function update(revoke) {
-    if (active && !window.confirm("The current invitation code will stop working. Continue?")) return;
+    setPending("");
     const path = `/households/${household._id}/invite`;
     setBusy(true);
     setNotice(null);
@@ -34,25 +36,31 @@ function HouseholdInvites({ household, onChange, onAccessError }) {
       setNotice({ text: revoke ? "Invitation revoked." : "New invitation code created." });
     } catch (err) {
       setNotice({ error: true, text: "Could not update the invitation. Please try again." });
-      if (err.response?.status === 404) onAccessError();
+      if ([403, 404].includes(err.response?.status)) onAccessError();
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Card as="section" className="household-actions" aria-label="Invite member">
+    <Card as="section" className="household-actions members-panel" aria-label="Invite member">
       <h3>Invite a member</h3>
       {active ? (
         <p><code>{household.code}</code> · Expires {new Date(household.codeExpiresAt).toLocaleDateString()}</p>
       ) : <p>No active invitation code.</p>}
-      <div className="onboarding__actions">
+      <div className="members__actions">
         {active && <Button disabled={busy} onClick={copy}>Copy code</Button>}
-        <Button variant={active ? "secondary" : "primary"} disabled={busy} onClick={() => update(false)}>
+        <Button variant={active ? "secondary" : "primary"} disabled={busy} onClick={() => active ? setPending("Rotate code") : update(false)}>
           {active ? "Rotate code" : "Create code"}
         </Button>
-        {active && <Button variant="secondary" disabled={busy} onClick={() => update(true)}>Revoke code</Button>}
+        {active && <Button variant="secondary" disabled={busy} onClick={() => setPending("Revoke code")}>Revoke code</Button>}
       </div>
+      {pending && (
+        <MembershipDialog action={pending} onCancel={() => setPending("")}
+          onConfirm={() => update(pending === "Revoke code")}>
+          The current invitation for {household.name} will immediately stop working. Existing members will keep access.
+        </MembershipDialog>
+      )}
       {notice && <StatusMessage variant={notice.error ? "error" : "success"}>{notice.text}</StatusMessage>}
     </Card>
   );

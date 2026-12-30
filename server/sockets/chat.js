@@ -67,7 +67,7 @@ function registerChatHandlers(io, socket) {
         relatedType: hasRelated ? relatedType : null,
         relatedId: hasRelated ? relatedId : null,
       });
-      const populated = await message.populate('sender');
+      const populated = await message.populate('sender', 'displayName profilePicture');
 
       io.to(String(household._id)).emit('chatMessage', populated);
     } catch (err) {
@@ -76,4 +76,15 @@ function registerChatHandlers(io, socket) {
   });
 }
 
-module.exports = { authorizeSocketHousehold, registerChatHandlers };
+// The default Socket.IO adapter holds the local subscribers to each room.
+function revokeChat(io, householdId, userId) {
+  const room = String(householdId);
+  for (const id of io.sockets.adapter.rooms.get(room) || []) {
+    const socket = io.sockets.sockets.get(id);
+    if (!socket || (userId && String(socket.user.roommateId) !== String(userId).toLowerCase())) continue;
+    socket.leave(room);
+    socket.emit('errorMessage', DENIED);
+  }
+}
+
+module.exports = { authorizeSocketHousehold, registerChatHandlers, revokeChat };

@@ -316,7 +316,7 @@
   .tab-navigation {
     position: static;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 0.25rem;
     padding: 0;
     border: 0;
@@ -397,17 +397,52 @@
   padding: 0;
 }
 
-@media (max-width: 360px) {
+@media (max-width: 540px) {
   .tab-navigation {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 
   .tab-button {
+    grid-column: span 2;
     font-size: 0.8125rem;
     min-height: 2.75rem;
   }
 
   .app-shell__main {
     padding-bottom: calc(8rem + env(safe-area-inset-bottom));
+  }
+}
+
+
+@media (max-width: 540px) {
+  .tab-button:nth-child(5) {
+    grid-column: 2 / span 2;
+  }
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 100;
+  padding: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-action);
+  transform: translateY(-160%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+@media (max-width: 800px) {
+  html {
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 540px) {
+  html {
+    scroll-padding-bottom: calc(8rem + env(safe-area-inset-bottom));
   }
 }
