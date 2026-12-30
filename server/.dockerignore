@@ -1,5 +1,13 @@
-node_modules
-npm-debug.log
-.env
-.git
-.gitignore
+# Only include the API sources and npm manifests. Credentials are mounted at runtime.
+**
+!package.json
+!package-lock.json
+!index.js
+!runtime.js
+!firebaseAdmin.js
+!middleware/*.js
+!models/*.js
+!routes/*.js
+!scripts/*.js
+!sockets/*.js
+!utils/*.js

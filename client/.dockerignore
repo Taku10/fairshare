@@ -5,3 +5,10 @@ npm-debug.log
 .env.*
 .git
 .gitignore
+
+**/*.pem
+**/*.key
+**/*service-account*.json
+**/*firebase-adminsdk*.json
+test-results
+playwright-report

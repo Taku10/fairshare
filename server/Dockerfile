@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
@@ -9,4 +9,6 @@ COPY . .
 
 EXPOSE 5000
 
-CMD ["npm", "start"]
+ENV NODE_ENV=production
+USER node
+CMD ["node", "index.js"]
