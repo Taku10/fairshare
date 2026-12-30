@@ -99,17 +99,21 @@ If you use a different frontend origin, update server CORS configuration.
 From `client/`:
 
 ```bash
+npm ci
 npm run lint
 npm run build
+npx playwright install --only-shell chromium
+npm run test:e2e
 ```
 
 From `server/`:
 
 ```bash
 npm ci
+npm test
 ```
 
-This mirrors current CI jobs.
+Playwright starts Vite on loopback port 4176. Set `E2E_PORT` to choose another port. The browser tests substitute a Firebase identity and intercept HTTP requests in the browser. They exercise the real React UI without connecting to a production database. CI installs Chromium with its Linux dependencies. Verify real authentication, database persistence and socket access separately before release.
 
 ## Data migration
 
@@ -124,7 +128,7 @@ New household-owned records require `householdId`. Existing records need the one
 
 - `Roommate` — user profile mapped to Firebase UID
 - `Household` — group with members and a creator
-- `Chore` — task with assignment/completion state
+- `Chore` — task with assignment, completion and an optional calendar due date. The client sends YYYY-MM-DD, reads the UTC date portion and considers a task overdue after that day ends in the viewer’s time zone.
 - `Expense` — shared cost with payer + split participants
 - `Event` — calendar entries and bill metadata
 - `ChatMessage` — household-scoped message feed
