@@ -88,3 +88,22 @@ for (const width of [320, 1280]) {
     expect(await page.locator(".app-container").evaluate(el => el.scrollWidth)).toBe(width);
   });
 }
+
+test("expense and calendar dropdowns retain their indicators on focus", async ({ page }) => {
+  await page.route("**/api/households/a/expenses", route => route.fulfill({ json: [] }));
+  await page.route("**/api/households/a/events", route => route.fulfill({ json: [] }));
+  async function checkPicker(name) {
+    const picker = page.getByRole("combobox", { name, exact: true });
+    await picker.focus();
+    await expect(picker).toHaveCSS("background-position-y", "50%, 50%");
+    await expect(picker).toHaveCSS("padding-right", "40px");
+  }
+  await button(page, "Expenses").click();
+  await checkPicker("Paid by");
+  await checkPicker("Add a member to the split");
+  await button(page, "Calendar").click();
+  await page.getByRole("button", { name: /Upcoming/ }).click();
+  await checkPicker("Filter by event type");
+  await page.getByRole("button", { name: /Add Event/ }).click();
+  await checkPicker("Type");
+});
