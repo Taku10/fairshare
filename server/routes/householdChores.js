@@ -10,13 +10,13 @@ const OBJECT_ID = /^[a-f\d]{24}$/i;
 
 router.use(requireHouseholdMembership);
 
+class BadRequest extends Error {}
+
 // Resolves to an id string, null (unassigned), or throws a 400 message.
 async function resolveAssignee(householdId, value) {
   if (value === null || value === '') return null;
   if (typeof value !== 'string' || !OBJECT_ID.test(value)) {
-    const err = new Error('Invalid assignedTo ID');
-    err.status = 400;
-    throw err;
+    throw new BadRequest('Invalid assignedTo ID');
   }
   const membership = await HouseholdMembership.findOne({
     householdId,
@@ -24,9 +24,7 @@ async function resolveAssignee(householdId, value) {
     status: 'active',
   });
   if (!membership) {
-    const err = new Error('assignedTo must be a member of this household');
-    err.status = 400;
-    throw err;
+    throw new BadRequest('assignedTo must be a member of this household');
   }
   return value;
 }
@@ -56,7 +54,7 @@ function applySchedule(fields, { dueDate, frequency }) {
 }
 
 function handleError(res, err, fallback) {
-  if (err.status) return res.status(err.status).json({ error: err.message });
+  if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
   if (err.name === 'ValidationError' || err.name === 'CastError') {
     return res.status(400).json({ error: 'Invalid chore data' });
   }
@@ -75,7 +73,7 @@ router.get('/', async (req, res) => {
   try {
     const chores = await Chore.find({ householdId: req.household._id })
       .sort({ createdAt: -1 })
-      .populate('assignedTo');
+      .populate('assignedTo', 'displayName');
     res.json(chores);
   } catch (err) {
     handleError(res, err, 'Failed to fetch chores');
@@ -88,7 +86,7 @@ router.get('/:choreId', async (req, res) => {
     const chore = await Chore.findOne({
       _id: req.params.choreId,
       householdId: req.household._id,
-    }).populate('assignedTo');
+    }).populate('assignedTo', 'displayName');
     if (!chore) return res.status(404).json({ error: 'Chore not found' });
     res.json(chore);
   } catch (err) {
@@ -115,7 +113,7 @@ router.post('/', async (req, res) => {
     const populated = await Chore.findOne({
       _id: chore._id,
       householdId: req.household._id,
-    }).populate('assignedTo');
+    }).populate('assignedTo', 'displayName');
     res.status(201).json(populated);
   } catch (err) {
     handleError(res, err, 'Failed to create chore');
@@ -144,7 +142,7 @@ router.post('/:choreId/reschedule', async (req, res) => {
       { ...scope, dueDate, frequency, completed: false },
       { $set: { dueDate: next } },
       { new: true, runValidators: true }
-    ).populate('assignedTo');
+    ).populate('assignedTo', 'displayName');
     if (!updated) return res.status(409).json({ error: 'This chore changed. Refresh before trying again.' });
     res.json(updated);
   } catch (err) {
@@ -180,7 +178,7 @@ router.put('/:choreId', async (req, res) => {
       { _id: req.params.choreId, householdId: req.household._id },
       { $set: updates },
       { new: true, runValidators: true }
-    ).populate('assignedTo');
+    ).populate('assignedTo', 'displayName');
 
     if (!updated) return res.status(404).json({ error: 'Chore not found' });
     res.json(updated);

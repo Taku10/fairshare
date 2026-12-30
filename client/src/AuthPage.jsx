@@ -30,7 +30,6 @@ function AuthPage({ onBack }) {
         await signInWithEmailAndPassword(auth, email, password);
       }
     } catch (err) {
-      console.error(err);
       setError(err.message);
     }
   }

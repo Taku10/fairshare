@@ -231,3 +231,14 @@ test('validates IDs and fields', async (t) => {
   assert.equal((await call('POST', base(householdA), userA, party({ eventType: 'nope' }))).status, 400);
   assert.equal((await call('POST', base(householdA), userA, party({ attendees: ['nope'] }))).status, 400);
 });
+
+
+test('database errors with a status cannot expose details through the list endpoint', async t => {
+  const { call } = await setup(t);
+  Event.find.mock.mockImplementation(() => {
+    throw Object.assign(new Error('private database detail'), { status: 400 });
+  });
+  const res = await call('GET', base(householdA), userA);
+  assert.equal(res.status, 500);
+  assert.deepEqual(res.body, { error: 'Failed to fetch events' });
+});

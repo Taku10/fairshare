@@ -257,3 +257,14 @@ test('only the payer can settle or reopen, preserving history and changing both 
   assert.equal((await settle(userA, false)).status, 200);
   assert.equal(await balance(userA2), -10);
 });
+
+
+test('database errors with a status cannot expose details through the list endpoint', async t => {
+  const { call } = await setup(t);
+  Expense.find.mock.mockImplementation(() => {
+    throw Object.assign(new Error('private database detail'), { status: 400 });
+  });
+  const res = await call('GET', base(householdA), userA);
+  assert.equal(res.status, 500);
+  assert.deepEqual(res.body, { error: 'Failed to fetch expenses' });
+});

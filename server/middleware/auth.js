@@ -34,8 +34,8 @@ async function devBypass(req, res, next) {
     };
 
     return next();
-  } catch (err) {
-    console.error('Dev bypass error:', err);
+  } catch {
+    console.error('Development authentication failed');
     return res.status(500).json({ error: 'Dev auth error' });
   }
 }
@@ -81,8 +81,8 @@ async function authMiddleware(req, res, next) {
     };
 
     next();
-  } catch (err) {
-    console.error('Auth error:', err);
+  } catch {
+    console.warn('Authentication failed');
     res.status(401).json({ error: 'Invalid token' });
   }
 }

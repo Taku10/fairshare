@@ -325,3 +325,23 @@ test('ownership conflict rolls back both membership writes', async t => {
     assert.equal(args[2].session.testSession, true);
   }
 });
+
+test('profile and household failures do not reveal database errors', async t => {
+  const { call } = await setup(t);
+  const fail = () => { throw new Error('private database detail'); };
+  Household.create.mock.mockImplementation(fail);
+  Household.findOneAndUpdate.mock.mockImplementation(fail);
+  t.mock.method(Roommate, 'findById', fail);
+  t.mock.method(Roommate, 'findByIdAndUpdate', fail);
+
+  for (const [method, path, status] of [
+    ['POST', '/api/households', 400],
+    ['PUT', `/api/households/${hhA}`, 400],
+    ['GET', '/api/roommates/me', 500],
+    ['PUT', '/api/roommates/me', 400],
+  ]) {
+    const res = await call(method, path, owner, method === 'GET' ? undefined : { name: 'Example' });
+    assert.equal(res.status, status);
+    assert.doesNotMatch(res.body.error, /private database detail/);
+  }
+});

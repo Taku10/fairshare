@@ -11,11 +11,7 @@ const MAX_SPLIT = 50;
 
 router.use(requireHouseholdMembership);
 
-function badRequest(message) {
-  const err = new Error(message);
-  err.status = 400;
-  return err;
-}
+class BadRequest extends Error {}
 
 function parseDescription(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -29,7 +25,7 @@ function parseAmount(value) {
 
 function parseUserId(value, label) {
   if (typeof value !== 'string' || !OBJECT_ID.test(value)) {
-    throw badRequest(`Invalid ${label} ID`);
+    throw new BadRequest(`Invalid ${label} ID`);
   }
   return value;
 }
@@ -41,25 +37,25 @@ async function assertActiveMembers(householdId, userIds) {
     )
   );
   if (results.some((membership) => !membership)) {
-    throw badRequest('Payer and split members must belong to this household');
+    throw new BadRequest('Payer and split members must belong to this household');
   }
 }
 
 function parseSplit(value) {
-  if (!Array.isArray(value)) throw badRequest('splitBetween must be an array');
+  if (!Array.isArray(value)) throw new BadRequest('splitBetween must be an array');
   const ids = Array.from(new Set(value.map((id) => parseUserId(id, 'splitBetween'))));
-  if (ids.length > MAX_SPLIT) throw badRequest('splitBetween has too many members');
+  if (ids.length > MAX_SPLIT) throw new BadRequest('splitBetween has too many members');
   return ids;
 }
 
 function parseDate(value) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) throw badRequest('Invalid date');
+  if (Number.isNaN(date.getTime())) throw new BadRequest('Invalid date');
   return date;
 }
 
 function handleError(res, err, fallback) {
-  if (err.status) return res.status(err.status).json({ error: err.message });
+  if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
   if (err.name === 'ValidationError' || err.name === 'CastError') {
     return res.status(400).json({ error: 'Invalid expense data' });
   }

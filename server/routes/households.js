@@ -48,7 +48,7 @@ router.post('/', async (req, res) => {
     }
     res.status(201).json(household);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: 'Failed to create household' });
   }
 });
 
@@ -154,7 +154,7 @@ router.put('/:householdId', requireHouseholdMembership, requireHouseholdRole('ow
     if (!updated) return res.status(409).json({ error: 'Household ownership changed.' });
     res.json(present(updated, 'owner'));
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: 'Failed to update household' });
   }
 });
 
