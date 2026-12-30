@@ -33,15 +33,15 @@ if (authConfigured) {
     if (typeof window !== "undefined") {
       getAnalytics(app);
     }
-  } catch (error) {
-    console.warn("Analytics initialization skipped:", error);
+  } catch {
+    console.warn("Analytics initialization skipped.");
   }
   auth = getAuth(app);
 
   const useMemory = import.meta.env.VITE_AUTH_IN_MEMORY === 'true';
   setPersistence(auth, useMemory ? inMemoryPersistence : browserSessionPersistence)
-    .catch((e) => {
-      console.warn('Auth persistence setup failed, falling back to default:', e);
+    .catch(() => {
+      console.warn('Auth persistence setup failed, falling back to default.');
     });
 }
 

@@ -28,8 +28,7 @@ function ProfileSection({ onClose }) {
             setBio(res.data.bio || "");
             setProfilePicture(res.data.profilePicture || "");
             setError("");
-        } catch (err) {
-            console.error(err);
+        } catch {
             setError("Failed to load profile");
         } finally {
             setLoading(false);
@@ -63,7 +62,6 @@ function ProfileSection({ onClose }) {
             setSuccess("Profile updated successfully!");
             setTimeout(() => setSuccess(""), 3000);
         } catch (err) {
-            console.error(err);
             setError(err.response?.data?.message || "Failed to update profile. Please try again.");
         } finally {
             setLoading(false);
@@ -108,7 +106,6 @@ function ProfileSection({ onClose }) {
             setSuccess("Password changed successfully!");
             setTimeout(() => setSuccess(""), 3000);
         } catch (err) {
-            console.error(err);
             if (err.code === "auth/requires-recent-login") {
                 setError("Please log out and log back in before changing your password");
             } else if (err.code === "auth/weak-password") {

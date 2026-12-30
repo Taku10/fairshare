@@ -14,14 +14,19 @@ function initFirebaseAdmin() {
 	if (saPath) {
 		const resolved = path.isAbsolute(saPath) ? saPath : path.join(__dirname, saPath);
 		if (fs.existsSync(resolved)) {
-			const serviceAccount = require(resolved);
-			admin.initializeApp({
-				credential: admin.credential.cert(serviceAccount),
-			});
-			console.log('✅ Firebase Admin initialized using service account file:', resolved);
+			try {
+				const serviceAccount = require(resolved);
+				admin.initializeApp({
+					credential: admin.credential.cert(serviceAccount),
+				});
+			} catch {
+				// Keep the existing startup failure without exposing file contents or paths.
+				throw new Error('Failed to initialize Firebase Admin from SERVICE_ACCOUNT_PATH');
+			}
+			console.log('✅ Firebase Admin initialized using service account file');
 			return;
 		} else {
-			console.warn('SERVICE_ACCOUNT_PATH provided but file not found:', resolved);
+			console.warn('SERVICE_ACCOUNT_PATH provided but file not found');
 		}
 	}
 
@@ -43,8 +48,8 @@ function initFirebaseAdmin() {
 			});
 			console.log('✅ Firebase Admin initialized using service account from environment variables');
 			return;
-		} catch (err) {
-			console.error('Failed to initialize Firebase Admin from env service account:', err.message);
+		} catch {
+			console.error('Failed to initialize Firebase Admin from env service account');
 		}
 	}
 
@@ -57,8 +62,8 @@ function initFirebaseAdmin() {
 				: undefined
 		);
 		console.log('✅ Firebase Admin initialized using Application Default Credentials');
-	} catch (err) {
-		console.error('Unable to initialize Firebase Admin automatically:', err.message);
+	} catch {
+		console.error('Unable to initialize Firebase Admin automatically');
 		console.error('Local dev tip: set SERVICE_ACCOUNT_PATH to your service account JSON, or set FIREBASE_PRIVATE_KEY, FIREBASE_CLIENT_EMAIL, FIREBASE_PROJECT_ID env vars.');
 	}
 }

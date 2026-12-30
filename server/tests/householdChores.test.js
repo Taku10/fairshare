@@ -22,7 +22,11 @@ function matches(doc, filter) {
 function query(resolve) {
   const q = {
     sort: () => q,
-    populate: () => q,
+    populate: (path, fields) => {
+      assert.equal(path, 'assignedTo');
+      assert.equal(fields, 'displayName');
+      return q;
+    },
     then: (onFulfilled, onRejected) => Promise.resolve().then(resolve).then(onFulfilled, onRejected),
   };
   return q;
@@ -241,3 +245,14 @@ for (const [frequency, next] of [['daily', '2028-02-29'], ['weekly', '2028-03-06
     assert.equal(chores[0].dueDate.toISOString(), next + 'T00:00:00.000Z');
   });
 }
+
+
+test('database errors with a status cannot expose details through the list endpoint', async t => {
+  const { call } = await setup(t);
+  Chore.find.mock.mockImplementation(() => {
+    throw Object.assign(new Error('private database detail'), { status: 400 });
+  });
+  const res = await call('GET', base(householdA), userA);
+  assert.equal(res.status, 500);
+  assert.deepEqual(res.body, { error: 'Failed to fetch chores' });
+});

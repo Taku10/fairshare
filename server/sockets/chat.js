@@ -5,10 +5,8 @@ const ChatMessage = require('../models/ChatMessage');
 
 const MAX_TEXT = 2000;
 const OBJECT_ID = /^[a-f\d]{24}$/i;
-const RELATED_TYPES = ['chore', 'expense'];
-
-// Every failure uses the same message so a guessed ID reveals nothing about other households.
-const DENIED = 'Household not found';
+const { validRelatedItem } = require('../utils/chatRelated');
+const { DENIED } = require('./chatFeed');
 
 async function authorizeSocketHousehold(socket, householdId) {
   if (
@@ -32,17 +30,18 @@ async function authorizeSocketHousehold(socket, householdId) {
   return household;
 }
 
-function registerChatHandlers(io, socket) {
-  socket.on('joinHousehold', async (householdId) => {
+function registerChatHandlers(feed, socket) {
+  socket.on('joinHousehold', async (householdId, ack) => {
     try {
       const household = await authorizeSocketHousehold(socket, householdId);
-      socket.join(String(household._id));
+      await feed.join(socket, String(household._id));
+      if (typeof ack === 'function') ack(true);
     } catch (err) {
       socket.emit('errorMessage', err.message === DENIED ? DENIED : 'Failed to join household');
     }
   });
 
-  socket.on('sendMessage', async (payload) => {
+  socket.on('sendMessage', async (payload, ack) => {
     try {
       const { householdId, text, relatedType, relatedId } = payload || {};
       if (typeof text !== 'string' || !text.trim()) return;
@@ -50,41 +49,23 @@ function registerChatHandlers(io, socket) {
       const household = await authorizeSocketHousehold(socket, householdId);
 
       const hasRelated = relatedType || relatedId;
-      if (
-        hasRelated &&
-        (!RELATED_TYPES.includes(relatedType) ||
-          typeof relatedId !== 'string' ||
-          !OBJECT_ID.test(relatedId))
-      ) {
+      if (!await validRelatedItem(household._id, relatedType, relatedId)) {
         socket.emit('errorMessage', 'Invalid related item');
         return;
       }
 
-      const message = await ChatMessage.create({
+      await ChatMessage.create({
         householdId: household._id,
         sender: socket.user.roommateId,
         text: text.trim().substring(0, MAX_TEXT),
         relatedType: hasRelated ? relatedType : null,
         relatedId: hasRelated ? relatedId : null,
       });
-      const populated = await message.populate('sender', 'displayName profilePicture');
-
-      io.to(String(household._id)).emit('chatMessage', populated);
+      if (typeof ack === 'function') ack(true);
     } catch (err) {
       socket.emit('errorMessage', err.message === DENIED ? DENIED : 'Failed to send message');
     }
   });
 }
 
-// The default Socket.IO adapter holds the local subscribers to each room.
-function revokeChat(io, householdId, userId) {
-  const room = String(householdId);
-  for (const id of io.sockets.adapter.rooms.get(room) || []) {
-    const socket = io.sockets.sockets.get(id);
-    if (!socket || (userId && String(socket.user.roommateId) !== String(userId).toLowerCase())) continue;
-    socket.leave(room);
-    socket.emit('errorMessage', DENIED);
-  }
-}
-
-module.exports = { authorizeSocketHousehold, registerChatHandlers, revokeChat };
+module.exports = { authorizeSocketHousehold, registerChatHandlers };

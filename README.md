@@ -2,7 +2,7 @@
 
 FairShare is a full-stack household coordination app for managing chores, shared expenses, events, members, and chat in one place.
 
-> **Release status** — [v0.3.0](https://github.com/Taku10/fair-share/releases/tag/v0.3.0) is a prerelease. The [v0.4.0 household interface](docs/releases/v0.4.0.md) is under review. Verify [migration and rollout](docs/releases/v0.3.0.md) for each deployment before admitting unrelated households.
+> **Release status** — [v0.4.0](https://github.com/Taku10/fairshare/releases/tag/v0.4.0) is a prerelease. [v1.0.0 stabilization](docs/V1_READINESS.md) is in progress. Verify [migration and rollout](docs/releases/v0.3.0.md) before admitting unrelated households.
 
 Household documents temporarily remain in MongoDB's `rooms` collection. Existing production data must be backed up and migrated before it is accessible through the household-scoped APIs. Legacy chat `roomId` records remain compatible until a later cleanup.
 
@@ -30,7 +30,7 @@ Household documents temporarily remain in MongoDB's `rooms` collection. Existing
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 22.16+
 - npm 10+
 - MongoDB instance
 - Firebase project:

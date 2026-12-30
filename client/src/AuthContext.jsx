@@ -23,8 +23,8 @@ export function AuthProvider({ children }) {
     try {
       await signOut(auth);
       setCurrentUser(null);
-    } catch (error) {
-      console.error("Logout error:", error);
+    } catch {
+      console.error("Sign-out failed.");
     }
   };
 

@@ -26,6 +26,8 @@ function ChatSection({ householdId, household, currentUserId, onHouseholdAccessE
     let active = true;
     let socket;
     let request = 0;
+    let joinTimer;
+    let joined = false;
 
     function finishSend() {
       clearTimeout(pending.current.timer);
@@ -34,6 +36,8 @@ function ChatSection({ householdId, household, currentUserId, onHouseholdAccessE
     }
 
     function disconnected() {
+      clearTimeout(joinTimer);
+      joined = false;
       request++;
       setStatus("Disconnected");
       if (pending.current) {
@@ -50,9 +54,26 @@ function ChatSection({ householdId, household, currentUserId, onHouseholdAccessE
       onHouseholdAccessError();
     }
 
-    async function join() {
+    function joinFailed() {
+      socket.disconnect();
+      setError("Could not join the chat.");
+    }
+
+    function join() {
       const sequence = ++request;
-      socket.emit("joinHousehold", householdId);
+      setStatus("Joining chat");
+      joinTimer = setTimeout(joinFailed, 10000);
+      // Subscribe before fetching history so messages cannot fall between the two.
+      socket.emit("joinHousehold", householdId, accepted => {
+        if (!active || sequence !== request || joined) return;
+        clearTimeout(joinTimer);
+        if (accepted !== true) return joinFailed();
+        joined = true;
+        loadHistory(sequence);
+      });
+    }
+
+    async function loadHistory(sequence) {
       setStatus("Loading messages");
       try {
         const { data } = await apiGet(`/households/${householdId}/messages`);
@@ -76,29 +97,24 @@ function ChatSection({ householdId, household, currentUserId, onHouseholdAccessE
         const token = await auth.currentUser?.getIdToken();
         if (!active) return;
         if (!token) throw new Error("Signed out");
-        socket = io(socketUrl, { auth: { token }, reconnectionAttempts: 4 });
+        socket = io(socketUrl, {
+          auth: { token },
+          transports: ["websocket"],
+          reconnectionAttempts: 4,
+        });
         socketRef.current = socket;
         socket.on("connect", join);
         socket.on("disconnect", disconnected);
         socket.on("connect_error", disconnected);
         socket.on("chatMessage", message => {
-          if (!belongsTo(message, householdId)) return;
+          if (!active || !joined || !belongsTo(message, householdId)) return;
           setMessages(current => current.some(item => item._id === message._id) ? current : [...current, message]);
-          // The server broadcasts successful sends without a separate acknowledgement.
-          if (pending.current && message.sender?._id === currentUserId && message.text === pending.current.text) {
-            finishSend();
-            setDraft("");
-          }
         });
         socket.on("errorMessage", reason => {
           if (reason === "Household not found") return denied();
-          if (reason === "Failed to join household") {
-            socket.disconnect();
-            setError("Could not join the chat.");
-          } else {
-            if (pending.current) finishSend();
-            setError("Message not sent. Try again.");
-          }
+          if (reason === "Failed to join household") return joinFailed();
+          if (pending.current) finishSend();
+          setError("Message not sent. Try again.");
         });
       } catch {
         if (active) disconnected();
@@ -108,18 +124,19 @@ function ChatSection({ householdId, household, currentUserId, onHouseholdAccessE
     connect();
     return () => {
       active = false;
+      clearTimeout(joinTimer);
       socket?.removeAllListeners();
       socket?.disconnect();
       socketRef.current = null;
       clearTimeout(pending.current?.timer);
       pending.current = null;
     };
-  }, [householdId, currentUserId, onHouseholdAccessError, attempt]);
+  }, [householdId, onHouseholdAccessError, attempt]);
 
   function send(event) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || pending.current || status !== "Connected" || !socketRef.current?.connected) return;
+    if (!text || !currentUserId || pending.current || status !== "Connected" || !socketRef.current?.connected) return;
     setSending(true);
     setError("");
     const timer = setTimeout(() => {
@@ -127,8 +144,16 @@ function ChatSection({ householdId, household, currentUserId, onHouseholdAccessE
       setSending(false);
       setError("Delivery unconfirmed. Check the chat before sending again.");
     }, 12000);
-    pending.current = { text, timer };
-    socketRef.current.emit("sendMessage", { householdId, text });
+    const delivery = { timer };
+    pending.current = delivery;
+    socketRef.current.emit("sendMessage", { householdId, text }, saved => {
+      if (pending.current !== delivery) return;
+      clearTimeout(timer);
+      pending.current = null;
+      setSending(false);
+      if (saved === true) setDraft("");
+      else setError("Message not sent. Try again.");
+    });
   }
 
   function retry() {

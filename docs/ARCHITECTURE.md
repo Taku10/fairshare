@@ -52,8 +52,11 @@ Firebase authentication is enabled. Chores, expenses, events, messages, and hous
 - The migration script is available at [MIGRATION.md](./MIGRATION.md), but it must be run against existing data before that data is available through scoped routes.
 - Legacy `roomId` chat records remain readable and are handled by the migration.
 - The client selector is a UI convenience only; the server authorizes every scoped request independently.
-- Cross-household end-to-end testing and final release documentation remain before `v0.3.0` is complete.
 
-## Next architecture milestone
+## Chat across API replicas
 
-The remaining `v0.3.0` work is cross-household end-to-end testing, CI coverage, and release documentation. Operational rollout also requires a backup, migration dry run, and migration verification.
+Each process subscribes local sockets to household rooms. The API stores HTTP and Socket.IO messages in the same MongoDB collection. A process polls once per second for each room with local subscribers. It compares the latest 100 message IDs ordered by `createdAt` and `_id` against the previous set, then fetches only new messages. This works with standalone MongoDB.
+
+Before delivery the process checks household existence and active membership, including on idle ticks. Removal also evicts local sockets immediately. A failed check suppresses delivery and preserves the previous window for retry. A completely new full window triggers reconnect and a history reload. On shutdown the process stops polling and discards pending deliveries.
+
+The live feed trades database reads for a simple deployment. Each active room per replica normally costs three queries per second before new message reads. Monitor MongoDB load and keep node clocks synchronized. Inserts dated outside the latest 100 messages may only appear on history reload. For rollout and load checks see [v1 readiness](V1_READINESS.md).

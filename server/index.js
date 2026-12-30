@@ -1,4 +1,3 @@
-// server/server.js
 require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
@@ -9,8 +8,11 @@ const rateLimit = require('express-rate-limit');
 
 const admin = require('./firebaseAdmin');
 const Roommate = require('./models/Roommate');
-const { registerChatHandlers, revokeChat } = require('./sockets/chat');
+const { registerChatHandlers } = require('./sockets/chat');
+const { createChatFeed, revokeChat } = require('./sockets/chatFeed');
 const { isDevAuthBypassEnabled } = require('./utils/devAuth');
+
+const { installRuntime, handleRequestError, createWriteLimiter } = require('./runtime');
 
 const app = express();
 
@@ -27,8 +29,8 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
-app.use(express.json());
 
+const runtime = installRuntime(app, mongoose);
 
 // Rate limiting middleware
 // General API rate limit - 100 requests per 15 minutes per IP
@@ -38,15 +40,6 @@ const apiLimiter = rateLimit({
   message: 'Too many requests from this IP, please try again later.',
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-});
-
-// Stricter rate limit for write operations - 30 requests per 15 minutes
-const writeLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 1000, // Limit each IP to 1000 write requests per windowMs
-  message: 'Too many requests, please slow down.',
-  standardHeaders: true,
-  legacyHeaders: false,
 });
 
 // Invite-code guessing protection - 10 join attempts per 15 minutes per IP
@@ -70,18 +63,21 @@ const authMiddleware = require('./middleware/auth');
 
 // Apply general rate limiting to all API routes
 app.use('/api', apiLimiter);
+app.use('/api', express.json({ limit: '100kb' }));
 
 // Protect API routes with Firebase Auth
-app.use('/api', authMiddleware);
+app.use('/api', authMiddleware, createWriteLimiter());
 
-// Apply stricter rate limiting to write operations
-app.use('/api/households/:householdId/chores', writeLimiter, householdChoresRouter);
-app.use('/api/households/:householdId/expenses', writeLimiter, householdExpensesRouter);
-app.use('/api/households/:householdId/events', writeLimiter, householdEventsRouter);
-app.use('/api/households/:householdId/messages', writeLimiter, householdMessagesRouter);
+// Household and profile routes
+app.use('/api/households/:householdId/chores', householdChoresRouter);
+app.use('/api/households/:householdId/expenses', householdExpensesRouter);
+app.use('/api/households/:householdId/events', householdEventsRouter);
+app.use('/api/households/:householdId/messages', householdMessagesRouter);
 app.use('/api/households/join', joinLimiter);
-app.use('/api/households', writeLimiter, householdsRouter);
-app.use('/api/roommates', writeLimiter, roomatesRouter);
+app.use('/api/households', householdsRouter);
+app.use('/api/roommates', roomatesRouter);
+
+app.use(handleRequestError);
 
 // --- HTTP server + socket.io ---
 const server = http.createServer(app);
@@ -103,6 +99,7 @@ app.locals.revokeChat = (householdId, userId) => revokeChat(io, householdId, use
 // socket.io auth using Firebase token
 io.use(async (socket, next) => {
   try {
+    if (!runtime.connected()) return next(new Error('Service unavailable'));
     const token = socket.handshake.auth?.token;
 
     let decoded;
@@ -141,38 +138,63 @@ io.use(async (socket, next) => {
     };
 
     next();
-  } catch (err) {
-    console.error('Socket auth error:', err);
+  } catch {
     next(new Error('Unauthorized'));
   }
 });
 
-io.on('connection', (socket) => {
-  console.log('🔌 Socket connected:', socket.user.displayName);
+const feed = createChatFeed(io);
+io.on('connection', socket => registerChatHandlers(feed, socket));
 
-  registerChatHandlers(io, socket);
-
-  socket.on('disconnect', () => {
-    console.log('🔌 Socket disconnected:', socket.user?.displayName);
-  });
-});
-
-// --- Mongo + server start 
-if (!process.env.MONGO_URI) {
-  console.error('❌ MONGO_URI environment variable is not set. Please create a server/.env file with MONGO_URI defined.');
-  process.exit(1);
+let stopping = false;
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  feed.close();
+  const deadline = setTimeout(() => {
+    console.error('Shutdown deadline exceeded');
+    process.exit(1);
+  }, 25_000);
+  deadline.unref();
+  try {
+    await runtime.shutdown(io);
+    console.log('Server stopped');
+  } catch {
+    console.error('Server shutdown failed');
+    process.exitCode = 1;
+  }
 }
 
-mongoose
-  .connect(process.env.MONGO_URI)
-  .then(() => {
-    console.log('✅ Connected to MongoDB');
-    const PORT = process.env.PORT || 5000;
-    server.listen(PORT, () => {
-      console.log(`🚀 Server + Socket listening on port ${PORT}`);
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+
+mongoose.connection.on('disconnected', () => {
+  if (!stopping) console.warn('Database disconnected');
+});
+mongoose.connection.on('reconnected', () => console.log('Database reconnected'));
+mongoose.connection.on('error', () => console.error('Database connection error'));
+
+async function start() {
+  if (!process.env.MONGO_URI) {
+    console.error('MONGO_URI is required');
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000 });
+    if (stopping) return;
+    server.on('error', () => {
+      console.error('HTTP server error');
+      process.exitCode = 1;
+      stop();
     });
-  })
-  .catch((err) => {
-    console.error('❌ MongoDB connection error:', err.message);
-    process.exit(1);
-  });
+    server.listen(process.env.PORT || 5000, () => console.log('FairShare server listening'));
+  } catch {
+    if (stopping) return;
+    console.error('Database startup failed');
+    process.exitCode = 1;
+    await stop();
+  }
+}
+
+start();

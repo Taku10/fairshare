@@ -12,6 +12,6 @@ const chatMessageSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
-chatMessageSchema.index({ householdId: 1, createdAt: 1 });
+chatMessageSchema.index({ householdId: 1, createdAt: 1, _id: 1 });
 
 module.exports = mongoose.model('ChatMessage', chatMessageSchema);

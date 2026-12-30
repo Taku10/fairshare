@@ -35,8 +35,8 @@ function FairShareApp() {
     try {
       const res = await apiGet("/roommates/me");
       setProfile(res.data);
-    } catch (err) {
-      console.error("Failed to load profile", err);
+    } catch {
+      console.error("Failed to load profile");
     }
   }, []);
 
@@ -62,9 +62,8 @@ function FairShareApp() {
         return nextId;
       });
       setHouseholdError("");
-    } catch (err) {
+    } catch {
       if (requestId !== requestSequence.current) return;
-      console.error("Failed to load households", err);
       setHouseholdError("Failed to load your households. Please try again.");
     } finally {
       if (requestId === requestSequence.current) setHouseholdsLoading(false);

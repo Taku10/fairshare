@@ -23,7 +23,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: client/package.json
 
@@ -60,7 +60,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: server/package.json
 
@@ -73,6 +73,14 @@ jobs:
 
       - name: Run server tests
         run: npm test
+
+      - name: Test API recovery and cross-replica chat
+        working-directory: .
+        timeout-minutes: 8
+        run: |
+          docker build -t fairshare-api:runtime-test server
+          scripts/smoke-runtime.sh
+          scripts/smoke-chat.sh fairshare-api:runtime-test
 
   deploy:
     name: Deploy to Firebase Hosting

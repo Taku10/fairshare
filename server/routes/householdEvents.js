@@ -14,46 +14,42 @@ const USER_FIELDS = 'displayName profilePicture';
 
 router.use(requireHouseholdMembership);
 
-function badRequest(message) {
-  const err = new Error(message);
-  err.status = 400;
-  return err;
-}
+class BadRequest extends Error {}
 
 function parseText(value, label, max, { required = false } = {}) {
-  if (typeof value !== 'string') throw badRequest(`${label} must be a string`);
+  if (typeof value !== 'string') throw new BadRequest(`${label} must be a string`);
   const text = value.trim().substring(0, max);
-  if (required && !text) throw badRequest(`${label} is required`);
+  if (required && !text) throw new BadRequest(`${label} is required`);
   return text;
 }
 
 function parseDate(value, label) {
   const date = new Date(value);
   if (typeof value === 'object' || Number.isNaN(date.getTime())) {
-    throw badRequest(`Invalid ${label}`);
+    throw new BadRequest(`Invalid ${label}`);
   }
   return date;
 }
 
 async function parseAttendees(householdId, value) {
-  if (!Array.isArray(value)) throw badRequest('attendees must be an array');
+  if (!Array.isArray(value)) throw new BadRequest('attendees must be an array');
   const ids = Array.from(
     new Set(
       value.map((entry) => {
         if (typeof entry !== 'string' || !OBJECT_ID.test(entry)) {
-          throw badRequest('Invalid attendee ID');
+          throw new BadRequest('Invalid attendee ID');
         }
         return entry;
       })
     )
   );
-  if (ids.length > MAX_ATTENDEES) throw badRequest('Too many attendees');
+  if (ids.length > MAX_ATTENDEES) throw new BadRequest('Too many attendees');
 
   const results = await Promise.all(
     ids.map((userId) => HouseholdMembership.findOne({ householdId, userId, status: 'active' }))
   );
   if (results.some((membership) => !membership)) {
-    throw badRequest('Attendees must belong to this household');
+    throw new BadRequest('Attendees must belong to this household');
   }
   return ids;
 }
@@ -72,11 +68,11 @@ async function buildEventFields(householdId, body, { creating }) {
     fields.location = parseText(body.location, 'Location', 200);
   }
   if (body.eventType !== undefined) {
-    if (!EVENT_TYPES.includes(body.eventType)) throw badRequest('Invalid eventType');
+    if (!EVENT_TYPES.includes(body.eventType)) throw new BadRequest('Invalid eventType');
     fields.eventType = body.eventType;
   }
   if (creating || body.startDate !== undefined) {
-    if (body.startDate === undefined) throw badRequest('startDate is required');
+    if (body.startDate === undefined) throw new BadRequest('startDate is required');
     fields.startDate = parseDate(body.startDate, 'startDate');
   }
   if (body.endDate !== undefined) {
@@ -86,13 +82,13 @@ async function buildEventFields(householdId, body, { creating }) {
   if (body.billAmount !== undefined) {
     const amount = Number(body.billAmount);
     if (body.billAmount === null) fields.billAmount = null;
-    else if (!Number.isFinite(amount) || amount < 0) throw badRequest('Invalid billAmount');
+    else if (!Number.isFinite(amount) || amount < 0) throw new BadRequest('Invalid billAmount');
     else fields.billAmount = amount;
   }
   if (body.recurring !== undefined) {
     const recurring = body.recurring || {};
     if (recurring.frequency !== undefined && !FREQUENCIES.includes(recurring.frequency)) {
-      throw badRequest('Invalid recurring frequency');
+      throw new BadRequest('Invalid recurring frequency');
     }
     fields.recurring = {
       enabled: Boolean(recurring.enabled),
@@ -107,7 +103,7 @@ async function buildEventFields(householdId, body, { creating }) {
 }
 
 function handleError(res, err, fallback) {
-  if (err.status) return res.status(err.status).json({ error: err.message });
+  if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
   if (err.name === 'ValidationError' || err.name === 'CastError') {
     return res.status(400).json({ error: 'Invalid event data' });
   }

@@ -1,25 +1,25 @@
 const express = require('express');
 const ChatMessage = require('../models/ChatMessage');
-const Chore = require('../models/Chore');
-const Expense = require('../models/Expense');
+const { validRelatedItem } = require('../utils/chatRelated');
 const { requireHouseholdMembership } = require('../middleware/householdMembership');
 
 // Mounted at /api/households/:householdId/messages
 const router = express.Router({ mergeParams: true });
 
-const OBJECT_ID = /^[a-f\d]{24}$/i;
-const RELATED_MODELS = { chore: Chore, expense: Expense };
 const MAX_TEXT = 2000;
 
 router.use(requireHouseholdMembership);
 
 router.get('/', async (req, res) => {
   try {
-    // Legacy messages may only carry roomId, which holds this same household's ID.
+    // MongoDB matches null and missing values here. An explicit owner takes precedence.
     const messages = await ChatMessage.find({
-      $or: [{ householdId: req.household._id }, { roomId: req.household._id }],
+      $or: [
+        { householdId: req.household._id },
+        { householdId: null, roomId: req.household._id },
+      ],
     })
-      .sort({ createdAt: 1 })
+      .sort({ createdAt: 1, _id: 1 })
       .populate('sender', 'displayName profilePicture')
       .lean();
     res.json(messages);
@@ -35,22 +35,16 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'Text is required' });
     }
 
-    let related = { relatedType: null, relatedId: null };
-    if (relatedType || relatedId) {
-      const Model = RELATED_MODELS[relatedType];
-      if (!Model || typeof relatedId !== 'string' || !OBJECT_ID.test(relatedId)) {
-        return res.status(400).json({ error: 'Invalid related item' });
-      }
-      const exists = await Model.findOne({ _id: relatedId, householdId: req.household._id });
-      if (!exists) return res.status(400).json({ error: 'Invalid related item' });
-      related = { relatedType, relatedId };
+    if (!(await validRelatedItem(req.household._id, relatedType, relatedId))) {
+      return res.status(400).json({ error: 'Invalid related item' });
     }
 
     const message = await ChatMessage.create({
       householdId: req.household._id,
       sender: req.user.roommateId,
       text: text.trim().substring(0, MAX_TEXT),
-      ...related,
+      relatedType: relatedType ?? null,
+      relatedId: relatedId ?? null,
     });
     const populated = await message.populate('sender', 'displayName profilePicture');
     res.status(201).json(populated);
