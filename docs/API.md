@@ -146,9 +146,22 @@ After connecting with auth token:
 - Server may emit `errorMessage`. Malformed IDs, missing households, and non-members all get the same `Household not found` message.
 - `text` is trimmed and limited to 2000 characters; `relatedType`/`relatedId` are validated.
 
-## Rate limits
+## HTTP limits
 
-Configured in server:
+Each API process counts requests over 15 minutes. Exceeding a limit returns `429`.
 
-- General API: 100 requests / 15 minutes / IP
-- Write-heavy routes: 1000 requests / 15 minutes / IP (the server configuration differs from its comment, which says 30)
+- 100 API requests per IP, including authentication failures
+- 10 household join attempts per IP
+- 30 writes per authenticated roommate across API routes. GET, HEAD and OPTIONS are excluded from this write budget.
+
+JSON bodies above 100 KiB return `413`. Malformed JSON returns `400`.
+
+## Internal probes
+
+Use the API port directly. Both endpoints are unauthenticated and bypass API limits.
+
+- `GET /healthz` returns `200` while the process can serve HTTP.
+- `GET /readyz` returns `200` after a MongoDB ping succeeds and `503` on failure or during shutdown. The API starts listening after the initial database connection.
+- While disconnected or draining, new API requests return `503`.
+
+See [v1 readiness](V1_READINESS.md) for verification and rollout.

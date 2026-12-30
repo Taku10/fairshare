@@ -52,8 +52,7 @@ Firebase authentication is enabled. Chores, expenses, events, messages, and hous
 - The migration script is available at [MIGRATION.md](./MIGRATION.md), but it must be run against existing data before that data is available through scoped routes.
 - Legacy `roomId` chat records remain readable and are handled by the migration.
 - The client selector is a UI convenience only; the server authorizes every scoped request independently.
-- Cross-household end-to-end testing and final release documentation remain before `v0.3.0` is complete.
 
-## Next architecture milestone
+## Public release work
 
-The remaining `v0.3.0` work is cross-household end-to-end testing, CI coverage, and release documentation. Operational rollout also requires a backup, migration dry run, and migration verification.
+Socket.IO rooms and membership revocation are local to each server process. With multiple replicas, removing a member on one instance can leave their socket subscribed on another. Verify cross-instance eviction and message delivery before public rollout. See [v1 readiness](V1_READINESS.md).
