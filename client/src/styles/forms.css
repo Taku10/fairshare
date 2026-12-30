@@ -6,23 +6,40 @@
 }
 
 .form-input,
-.form-select,
+.modal-content .form-group > :is(input, textarea),
+select,
 .form-textarea {
   min-height: 2.75rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--color-control-border);
   border-radius: var(--radius-md);
   font-size: var(--font-size-base);
   font-family: inherit;
+  line-height: 1.375;
   transition: background-color var(--duration-fast) var(--ease-smooth), border-color var(--duration-fast) var(--ease-smooth), box-shadow var(--duration-fast) var(--ease-smooth);
   background: var(--color-surface);
   color: var(--text-dark);
 }
 
-.form-select {
-  background-position: right 0.75rem center;
-  background-size: 12px;
-  padding-right: 2.5rem;
+select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+/* Keep the native picker and use the system arrow in forced colors. */
+@media (forced-colors: none) {
+  select:not([multiple]) {
+    appearance: none;
+    padding-right: 2.5rem;
+    background-image:
+      linear-gradient(45deg, transparent 49%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 51%);
+    background-position: right calc(1rem + 5px) center, right 1rem center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
 }
 
 /* Remove number input arrows */
@@ -37,43 +54,42 @@ input[type="number"] {
 }
 
 /* Style select dropdown options */
-.form-select option {
+select option {
   background: var(--color-surface);
   color: var(--text-dark);
   padding: 0.5rem;
 }
 
 .form-input::placeholder,
-.form-select::placeholder,
 .form-textarea::placeholder {
   color: var(--text-light);
   opacity: 1;
 }
 
 .form-input:focus,
-.form-select:focus,
+.modal-content .form-group > :is(input, textarea):focus,
+select:focus,
 .form-textarea:focus {
-  outline: none;
   border-color: var(--color-action);
-  background: var(--color-surface);
   box-shadow: var(--focus-ring);
 }
 
 .form-input:disabled,
-.form-select:disabled,
+select:disabled,
 .form-textarea:disabled {
-  background: var(--color-surface-muted);
+  background-color: var(--color-surface-muted);
   color: var(--color-text-muted);
+  cursor: not-allowed;
 }
 
 .form-input[aria-invalid="true"],
-.form-select[aria-invalid="true"],
+select[aria-invalid="true"],
 .form-textarea[aria-invalid="true"] {
   border-color: var(--color-danger);
 }
 
 .form-input[aria-invalid="true"]:focus,
-.form-select[aria-invalid="true"]:focus,
+select[aria-invalid="true"]:focus,
 .form-textarea[aria-invalid="true"]:focus {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger), transparent 82%);
 }
@@ -116,7 +132,6 @@ input[type="number"] {
   .form-input,
   .form-select,
   .form-textarea {
-    padding: 0.65rem 0.85rem;
-    font-size: 0.9rem;
+    padding-left: 0.75rem;
   }
 }
