@@ -74,6 +74,14 @@ jobs:
       - name: Run server tests
         run: npm test
 
+      - name: Test API recovery and cross-replica chat
+        working-directory: .
+        timeout-minutes: 8
+        run: |
+          docker build -t fairshare-api:runtime-test server
+          scripts/smoke-runtime.sh
+          scripts/smoke-chat.sh fairshare-api:runtime-test
+
   deploy:
     name: Deploy to Firebase Hosting
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'

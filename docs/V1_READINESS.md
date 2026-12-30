@@ -11,9 +11,12 @@ Run with Node 22 and Docker from the repository root.
 (cd client && npm ci && npm audit && npm run lint && npm run build && npm run test:e2e)
 docker build -t fairshare-api:runtime-test server
 scripts/smoke-runtime.sh
+scripts/smoke-chat.sh fairshare-api:runtime-test
 ```
 
-The smoke test uses a private Docker network and disposable MongoDB volume. It checks readiness, anonymous access denial, database interruption, recovery and clean SIGTERM exit. It does not exercise live Firebase credentials. The client overrides transitive gRPC until the Firebase Firestore dependency accepts a patched version. Recheck this override when upgrading Firebase.
+The runtime smoke test uses a private Docker network and disposable MongoDB volume. It checks readiness, anonymous access denial, database interruption, recovery and clean SIGTERM exit. It does not exercise live Firebase credentials. The chat smoke test runs two isolated API instances with test identities. It verifies HTTP and socket delivery, remote eviction, blocked sends and access to a second household after removal.
+
+The client overrides transitive gRPC until the Firebase Firestore dependency accepts a patched version. Recheck this override when upgrading Firebase.
 
 ## Staging rollout
 
@@ -32,7 +35,8 @@ The smoke test uses a private Docker network and disposable MongoDB volume. It c
 
 ## Remaining launch checks
 
-- [ ] Coordinate Socket.IO rooms and revocation across replicas. Connect on replica A, remove membership on B and verify no further messages reach the removed user. Test delivery to remaining members on both replicas.
+- [x] Verify cross-replica delivery and revocation locally with two API containers.
+- [ ] Roll out the API to every staging replica before the client. Older servers cannot acknowledge joins. Verify WebSocket upgrades through the ingress, the compound message index and MongoDB load with concurrent rooms. Repeat cross-replica removal with real Firebase test accounts. Roll back the client first if needed.
 - [ ] Review per-process rate limits and proxy IP handling under load. Verify authentication, invitation limits and access denial with two real accounts in separate households.
 - [ ] Complete CodeQL, image and secret scans. Review application, ingress and error logs for credentials, invitation codes and personal data.
 - [ ] Apply staging probes and resource settings, exercise rollback and restore a backup into an isolated database. Verify record counts and membership boundaries before recording success.

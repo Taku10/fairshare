@@ -127,7 +127,7 @@ The unscoped `/events` endpoints are no longer mounted. Use the household-scoped
 
 ### Household-scoped routes (preferred)
 
-- `GET /households/:householdId/messages` — message history, including legacy `roomId` messages. Senders return `displayName` and `profilePicture` only.
+- `GET /households/:householdId/messages` — message history, including legacy `roomId` messages only when `householdId` is missing or null. Senders return `displayName` and `profilePicture` only.
 - `POST /households/:householdId/messages` — send `text` (trimmed, max 2000). Optional `relatedType` (`chore` or `expense`) with `relatedId`, which must belong to the same household. Sender and household are set by the server.
 
 Non-members and nonexistent households receive `404`.
@@ -138,13 +138,13 @@ The unscoped `/chat` endpoints are no longer mounted. Use the household-scoped r
 
 ## Socket.IO events
 
-After connecting with auth token:
+The browser connects using WebSocket transport with a Firebase token in the Socket.IO handshake. The ingress must support WebSocket upgrades.
 
-- Client emits `joinHousehold(householdId)` — requires an active `HouseholdMembership`.
-- Client emits `sendMessage({ householdId, text, relatedType?, relatedId? })`
-- Server emits `chatMessage` with populated sender
-- Server may emit `errorMessage`. Malformed IDs, missing households, and non-members all get the same `Household not found` message.
-- `text` is trimmed and limited to 2000 characters; `relatedType`/`relatedId` are validated.
+- Emit `joinHousehold(householdId, ack)` and wait for `ack(true)` before fetching history. Merge incoming messages by `_id`. Repeat on reconnect.
+- Emit `sendMessage({ householdId, text, relatedType?, relatedId? }, ack)`. The server acknowledges with `true` once MongoDB saves the message. A timeout leaves delivery unconfirmed. Check history before retrying.
+- `chatMessage` carries a saved message with its populated sender. This includes HTTP posts and messages from other API instances.
+- `errorMessage` reports failures. Malformed household IDs, missing households and non-members receive the same `Household not found` message. On loss of access, clear local chat state.
+- The server trims text to 2,000 characters and checks that any linked chore or expense belongs to the household.
 
 ## HTTP limits
 
