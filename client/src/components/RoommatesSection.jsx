@@ -1,207 +1,98 @@
 import { useState } from "react";
 import { apiDelete } from "../api";
-import ConfirmDialog from "./ConfirmDialog";
+import Button from "./Button";
+import Card from "./Card";
+import MembershipDialog from "./MembershipDialog";
+import StatusMessage from "./StatusMessage";
 
-function RoommatesSection({
-  householdId,
-  roommates,
-  currentUserId,
-  isOwner,
-  onHouseholdAccessError,
-  onMembersChanged,
+const pageSize = 5;
+
+function memberName(member) {
+  return member.displayName || member.email || "Household member";
+}
+
+export default function RoommatesSection({
+  householdId, roommates, currentUserId, ownerId, isOwner, onHouseholdAccessError, onMembersChanged,
 }) {
-  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5;
-  const [confirmDelete, setConfirmDelete] = useState(null);
-  const visibleRoommates = (roommates || []).filter(
-    (roommate) => !isOwner || String(roommate._id) !== String(currentUserId)
+  const [page, setPage] = useState(1);
+  const [pending, setPending] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const query = search.trim().toLowerCase();
+  const matches = roommates.filter(member =>
+    [member.displayName, member.email].some(value => value?.toLowerCase().includes(query)) || !query
   );
+  const pages = Math.ceil(matches.length / pageSize);
+  const current = Math.min(page, pages || 1);
+  const visible = matches.slice((current - 1) * pageSize, current * pageSize);
 
-  async function handleDeleteRoommate(id) {
-    setConfirmDelete(id);
-  }
-
-  async function confirmDeleteRoommate() {
-    const id = confirmDelete;
-    setConfirmDelete(null);
-
+  async function removeMember() {
+    setPending(null);
+    setBusy(true);
+    setNotice(null);
     try {
-      setError("");
-      await apiDelete(`/households/${householdId}/members/${id}`);
-      await onMembersChanged?.();
+      await apiDelete(`/households/${householdId}/members/${pending._id}`);
+      await onMembersChanged();
+      setNotice({ text: `${memberName(pending)} was removed from this household.` });
     } catch (err) {
-      console.error(err);
-      setError(err.response?.data?.error || "Failed to update household membership. Please try again.");
-      if (err.response?.status === 404) onHouseholdAccessError?.();
+      setNotice({ error: true, text: "Could not remove this member. Please try again." });
+      if (err.response?.status === 403) onHouseholdAccessError();
+      if (err.response?.status === 404) onMembersChanged();
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <div className="section">
-      <ConfirmDialog
-        isOpen={confirmDelete !== null}
-        title={String(confirmDelete) === String(currentUserId) ? "Leave Household" : "Remove Member"}
-        message={String(confirmDelete) === String(currentUserId)
-          ? "Are you sure you want to leave this household?"
-          : "Are you sure you want to remove this member from the household?"}
-        onConfirm={confirmDeleteRoommate}
-        onCancel={() => setConfirmDelete(null)}
-      />
-      <h2>Roommates</h2>
-      <p style={{ color: "var(--text-light)", marginBottom: "1.5rem" }}>
-        Members are listed only for the active household.
-      </p>
-
-      {error && <div className="message message-error">{error}</div>}
-
-      {/* Search Bar */}
-      <div className="form-group" style={{ marginBottom: "1.5rem" }}>
-        <input
-          type="text"
-          placeholder="Search roommates by name or email..."
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setCurrentPage(1);
-          }}
-          className="form-input"
-          style={{ flex: 1 }}
-        />
-        {search && (
-          <button
-            type="button"
-            onClick={() => setSearch("")}
-            className="btn btn-secondary"
-          >
-            Clear
-          </button>
-        )}
+    <Card as="section" className="members-panel" aria-label="Household members">
+      <h3>Household members ({roommates.length})</h3>
+      <div className="members__actions">
+        <input className="form-input" type="search" aria-label="Search members" value={search}
+          placeholder="Search by name or email" onChange={event => {
+            setSearch(event.target.value);
+            setPage(1);
+          }} />
+        {search && <Button variant="secondary" onClick={() => { setSearch(""); setPage(1); }}>Clear</Button>}
       </div>
-
-      {visibleRoommates.length === 0 ? (
-        <div className="empty-state">
-          <p className="empty-state-text">No other members in this household yet.</p>
-        </div>
-      ) : (
-        <>
-          <ul className="list">
-            {(() => {
-              const filtered = visibleRoommates.filter((rm) => {
-                const q = search.trim().toLowerCase();
-                if (!q) return true;
-                const name = (rm.displayName || "").toLowerCase();
-                const email = (rm.email || "").toLowerCase();
-                return name.includes(q) || email.includes(q);
-              });
-              const startIndex = (currentPage - 1) * itemsPerPage;
-              const endIndex = startIndex + itemsPerPage;
-              const paginatedRoommates = filtered.slice(startIndex, endIndex);
-
-              if (filtered.length === 0) {
-                return (
-                  <div className="empty-state" style={{ margin: "2rem 0" }}>
-                    <p className="empty-state-text">No roommates found matching "{search}"</p>
-                  </div>
-                );
-              }
-
-              return paginatedRoommates.map((rm) => {
-                const name = rm.displayName || "Roommate";
-                const initials = name
-                  .split(" ")
-                  .map((n) => n[0])
-                  .join("")
-                  .substring(0, 2)
-                  .toUpperCase();
-                return (
-                  <li key={rm._id} className="list-item">
-                    <div className="list-item-content" style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                      <div
-                        aria-label="profile-avatar"
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: "50%",
-                          background: "var(--bg-light)",
-                          border: "1px solid var(--color-border)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontWeight: 700,
-                          color: "var(--text-dark)",
-                        }}
-                      >
-                        {initials}
-                      </div>
-                      <div className="list-item-title" style={{ fontWeight: 600 }}>{name}</div>
-                    </div>
-                    {isOwner && String(rm._id) !== String(currentUserId) && (
-                      <div className="list-item-actions">
-                        <button onClick={() => handleDeleteRoommate(rm._id)} className="btn btn-danger">
-                          Remove
-                        </button>
-                      </div>
-                    )}
-                    {!isOwner && String(rm._id) === String(currentUserId) && (
-                      <div className="list-item-actions">
-                        <button onClick={() => handleDeleteRoommate(rm._id)} className="btn btn-secondary">
-                          Leave household
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                );
-              });
-            })()}
-          </ul>
-          {(() => {
-            const filtered = visibleRoommates.filter((rm) => {
-              const q = search.trim().toLowerCase();
-              if (!q) return true;
-              const name = (rm.displayName || "").toLowerCase();
-              const email = (rm.email || "").toLowerCase();
-              return name.includes(q) || email.includes(q);
-            });
-            const totalPages = Math.ceil(filtered.length / itemsPerPage);
-            if (totalPages <= 1) return null;
-
-            return (
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "0.5rem", marginTop: "1.5rem" }}>
-                <button
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="btn btn-secondary"
-                  style={{ opacity: currentPage === 1 ? 0.5 : 1, cursor: currentPage === 1 ? "not-allowed" : "pointer" }}
-                >
-                  ← Prev
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                  <button
-                    key={page}
-                    onClick={() => setCurrentPage(page)}
-                    className={`btn ${currentPage === page ? "btn-primary" : "btn-secondary"}`}
-                    style={{ minWidth: "40px" }}
-                  >
-                    {page}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  className="btn btn-secondary"
-                  style={{ opacity: currentPage === totalPages ? 0.5 : 1, cursor: currentPage === totalPages ? "not-allowed" : "pointer" }}
-                >
-                  Next →
-                </button>
+      {notice && <StatusMessage variant={notice.error ? "error" : "success"}>{notice.text}</StatusMessage>}
+      {!visible.length && <p role="status">{query ? "No matching members." : "No members to display."}</p>}
+      <ul className="members__list">
+        {visible.map(member => {
+          const name = memberName(member);
+          const self = member._id === currentUserId;
+          const owner = member._id === ownerId;
+          return (
+            <li key={member._id}>
+              <span aria-hidden="true" className="members__avatar">
+                {name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}
+              </span>
+              <div className="members__person">
+                <strong>{name}</strong>{self && " (you)"}
+                {member.email && member.displayName && <small>{member.email}</small>}
               </div>
-            );
-          })()}
-        </>
+              {owner && <span className="members__badge">Owner</span>}
+              {isOwner && !self && !owner && (
+                <Button variant="danger" disabled={busy} aria-label={`Remove ${name}`}
+                  onClick={() => setPending(member)}>Remove</Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {pages > 1 && (
+        <div className="members__actions">
+          <Button variant="secondary" disabled={current === 1} onClick={() => setPage(current - 1)}>Previous</Button>
+          <span role="status">Page {current} of {pages}</span>
+          <Button variant="secondary" disabled={current === pages} onClick={() => setPage(current + 1)}>Next</Button>
+        </div>
       )}
-    </div>
+      {pending && (
+        <MembershipDialog action="Remove member" onCancel={() => setPending(null)} onConfirm={removeMember}>
+          {memberName(pending)} will lose access to this household. Their account and shared records will remain.
+          If they know the invite code, rotate it to prevent them from rejoining.
+        </MembershipDialog>
+      )}
+    </Card>
   );
 }
-
-export default RoommatesSection;

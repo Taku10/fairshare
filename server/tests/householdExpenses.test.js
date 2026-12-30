@@ -16,7 +16,7 @@ const householdA = id();
 const householdB = id();
 
 function matches(doc, filter) {
-  return Object.entries(filter).every(([key, value]) => String(doc[key]) === String(value));
+  return Object.entries(filter).every(([key, value]) => value === null ? doc[key] == null : String(doc[key]) === String(value));
 }
 
 function query(resolve) {
@@ -236,4 +236,24 @@ test('validates IDs and required fields', async (t) => {
   assert.equal((await call('POST', base(householdA), userA, lunch({ amount: -5 }))).status, 400);
   assert.equal((await call('POST', base(householdA), userA, lunch({ paidBy: undefined }))).status, 400);
   assert.equal((await call('POST', base(householdA), userA, lunch({ paidBy: 'nope' }))).status, 400);
+});
+
+test('only the payer can settle or reopen, preserving history and changing both balances', async t => {
+  const { call } = await setup(t);
+  const created = await call('POST', base(householdA), userA, lunch({ settledAt: new Date() }));
+  const url = base(householdA) + '/' + created.body._id;
+  const settle = (user, settled) => call('PATCH', url + '/settlement', user, { settled });
+  const balance = async user => (await call('GET', base(householdA) + '/balances/summary', user)).body[0].balance;
+  assert.equal(await balance(userA), 10);
+  assert.equal((await settle(userB, true)).status, 404);
+  assert.equal((await settle(userA2, true)).status, 404);
+  assert.equal((await settle(userA, 'true')).status, 400);
+  assert.equal((await settle(userA, true)).status, 200);
+  assert.equal(await balance(userA), 0);
+  assert.equal(await balance(userA2), 0);
+  assert.equal((await call('PUT', url, userA, { amount: 80 })).status, 404);
+  assert.equal((await call('DELETE', url, userA)).status, 404);
+  assert.ok((await call('GET', url, userA2)).body.settledAt);
+  assert.equal((await settle(userA, false)).status, 200);
+  assert.equal(await balance(userA2), -10);
 });

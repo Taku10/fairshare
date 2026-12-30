@@ -8,7 +8,7 @@ import StatusMessage from "./StatusMessage";
 import "../styles/chores.css";
 
 const PAGE_SIZE = 5;
-const emptyDraft = { title: "", assignedTo: "", dueDate: "" };
+const emptyDraft = { title: "", assignedTo: "", dueDate: "", frequency: "once" };
 const allChores = { search: "", status: "all", assignee: "all", mine: false };
 
 function memberName(member) {
@@ -67,6 +67,7 @@ function ChoresSection({ householdId, roommates = [], currentUserId, onHousehold
       title: chore.title,
       assignedTo: assigneeId(chore),
       dueDate: dateKey(chore.dueDate),
+      frequency: chore.frequency || "once",
     });
     titleInput.current.focus();
   }
@@ -81,7 +82,10 @@ function ChoresSection({ householdId, roommates = [], currentUserId, onHousehold
     } catch (err) {
       if (!active.current) return;
       const status = err.response?.status;
-      if (status === 403 || status === 404) {
+      if (status === 409) {
+        setDraft(emptyDraft);
+        setLoadError("This chore changed. Reload the list before trying again.");
+      } else if (status === 403 || status === 404) {
         setLoadError("This chore or household is no longer available.");
         onHouseholdAccessError?.();
       } else {
@@ -100,6 +104,13 @@ function ChoresSection({ householdId, roommates = [], currentUserId, onHousehold
     setChores((items) => items.map((item) => item._id === id ? data : item));
   }
 
+  function reschedule(chore) {
+    mutate(async () => {
+      const { data } = await apiPost(`${path}/${chore._id}/reschedule`, { expectedDueDate: chore.dueDate });
+      setChores(items => items.map(item => item._id === data._id ? data : item));
+    }, "Chore completed and moved to the next scheduled date.");
+  }
+
   function save(event) {
     event.preventDefault();
     const title = draft.title.trim();
@@ -108,7 +119,7 @@ function ChoresSection({ householdId, roommates = [], currentUserId, onHousehold
       titleInput.current.focus();
       return;
     }
-    const fields = { title, assignedTo: draft.assignedTo || null, dueDate: draft.dueDate || null };
+    const fields = { title, assignedTo: draft.assignedTo || null, dueDate: draft.dueDate || null, frequency: draft.frequency };
     mutate(async () => {
       if (draft.id) {
         await update(draft.id, fields);
@@ -181,8 +192,17 @@ function ChoresSection({ householdId, roommates = [], currentUserId, onHousehold
         </label>
         <label>
           Due date
-          <input type="date" className="form-input" value={draft.dueDate} disabled={busy}
+          <input type="date" required={draft.frequency !== "once"} className="form-input" value={draft.dueDate} disabled={busy}
             onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} />
+        </label>
+        <label>
+          Frequency
+          <select className="form-select" disabled={busy} value={draft.frequency}
+            onChange={event => setDraft({ ...draft, frequency: event.target.value })}>
+            <option value="once">Once</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
         </label>
         <div className="chores__actions">
           <Button type="submit" disabled={busy}>{draft.id ? "Save changes" : "Add chore"}</Button>
@@ -229,6 +249,7 @@ function ChoresSection({ householdId, roommates = [], currentUserId, onHousehold
           <ul className="chores__list">
             {filtered.slice(start, start + PAGE_SIZE).map((chore) => {
               const status = chore.completed ? "Completed" : isOverdue(chore) ? "Overdue" : "Open";
+              const repeats = chore.frequency === "daily" || chore.frequency === "weekly";
               const member = roommates.find((person) => person._id === assigneeId(chore)) || chore.assignedTo;
               return (
                 <li key={chore._id}>
@@ -237,15 +258,21 @@ function ChoresSection({ householdId, roommates = [], currentUserId, onHousehold
                     <div className="chores__meta">
                       <span className="chores__badge" data-status={status}>{status}</span>
                       <span>{member ? memberName(member) : "Unassigned"}</span>
+                      {repeats && <span>{chore.frequency === "daily" ? "Daily" : "Weekly"}</span>}
                       {chore.dueDate && <time dateTime={dateKey(chore.dueDate)}>Due {formatDueDate(chore.dueDate)}</time>}
                     </div>
                   </div>
                   <div className="chores__actions" role="group" aria-label={chore.title}>
-                    <Button variant={chore.completed ? "secondary" : "success"} disabled={busy}
-                      onClick={() => mutate(() => update(chore._id, { completed: !chore.completed }),
-                        chore.completed ? "Chore reopened." : "Chore completed.")}>
-                      {chore.completed ? "Undo" : "Done"}
-                    </Button>
+                    {repeats && !chore.completed ? (
+                      <Button variant="success" disabled={busy || draft.id === chore._id}
+                        onClick={() => reschedule(chore)}>Done &amp; reschedule</Button>
+                    ) : (
+                      <Button variant={chore.completed ? "secondary" : "success"} disabled={busy}
+                        onClick={() => mutate(() => update(chore._id, { completed: !chore.completed }),
+                          chore.completed ? "Chore reopened." : "Chore completed.")}>
+                        {chore.completed ? "Undo" : "Done"}
+                      </Button>
+                    )}
                     <Button variant="secondary" disabled={busy} onClick={() => edit(chore)}>Edit</Button>
                     <Button variant="danger" disabled={busy} onClick={() => {
                       setPendingDelete(chore);

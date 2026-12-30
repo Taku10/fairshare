@@ -22,12 +22,15 @@
 
 .onboarding__choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: var(--space-4);
 }
 
 .onboarding__choice,
 .onboarding__panel {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
   gap: var(--space-3);
   align-content: start;

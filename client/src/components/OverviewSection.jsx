@@ -6,8 +6,8 @@ import Card from "./Card";
 import StatusMessage from "./StatusMessage";
 import { describeBalance } from "../money";
 
-function formatDate(value) {
-  return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+function formatDate(value, allDay) {
+  return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: allDay ? "UTC" : undefined });
 }
 
 function OverviewSection({ householdId, household, currentUserId, isOwner, onNavigate, onHouseholdAccessError }) {
@@ -117,7 +117,7 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
               {events.slice(0, 5).map((event) => (
                 <li key={event._id}>
                   <span>{event.title}</span>
-                  <span className="overview__meta">{formatDate(event.startDate)}</span>
+                  <span className="overview__meta">{formatDate(event.startDate, event.allDay)}</span>
                 </li>
               ))}
             </ul>

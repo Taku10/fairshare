@@ -64,10 +64,11 @@ function setup(t) {
   });
   t.mock.method(Household, 'updateOne', async (f, u) => {
     const h = households.find((x) => matches(x, f));
-    if (!h) return;
+    if (!h) return { matchedCount: 0 };
     if (u.$set) Object.assign(h, u.$set);
     if (u.$addToSet && !h.members.some((m) => String(m) === String(u.$addToSet.members))) h.members.push(u.$addToSet.members);
     if (u.$pull) h.members = h.members.filter((m) => String(m) !== String(u.$pull.members));
+    return { matchedCount: 1 };
   });
   t.mock.method(Household, 'findOneAndUpdate', (f, u) =>
     query(() => {
@@ -78,26 +79,41 @@ function setup(t) {
   );
   t.mock.method(Household, 'findOneAndDelete', async (f) => {
     const i = households.findIndex((x) => matches(x, f));
-    if (i !== -1) households.splice(i, 1);
+    return i === -1 ? null : households.splice(i, 1)[0];
   });
   t.mock.method(Household, 'deleteOne', async () => {});
   t.mock.method(HouseholdMembership, 'findOne', async (f) => memberships.find((m) => matches(m, f)) || null);
   t.mock.method(HouseholdMembership, 'find', (f) => query(() => memberships.filter((m) => matches(m, f))));
   t.mock.method(HouseholdMembership, 'create', async (doc) => memberships.push(doc));
   t.mock.method(HouseholdMembership, 'updateOne', async (f, u) => {
-    if (!memberships.some((m) => matches(m, f))) {
+    const record = memberships.find((m) => matches(m, f));
+    if (u.$set) {
+      if (record) Object.assign(record, u.$set);
+      return { matchedCount: record ? 1 : 0 };
+    }
+    if (!record) {
       memberships.push({ ...f, ...u.$setOnInsert, status: 'active' });
     }
   });
   t.mock.method(HouseholdMembership, 'deleteOne', async (f) => {
     const i = memberships.findIndex((m) => matches(m, f));
     if (i !== -1) memberships.splice(i, 1);
+    return { deletedCount: i === -1 ? 0 : 1 };
   });
   t.mock.method(HouseholdMembership, 'deleteMany', async (f) => {
     for (let i = memberships.length - 1; i >= 0; i -= 1) if (matches(memberships[i], f)) memberships.splice(i, 1);
   });
   t.mock.method(Roommate, 'find', (f) => query(() => roommates.filter((r) => matches(r, f))));
 
+  t.mock.method(mongoose.connection, 'transaction', async (apply) => {
+    const snapshot = [...memberships, ...households].map(item => [item, { ...item }]);
+    try {
+      await apply({ testSession: true });
+    } catch (err) {
+      for (const [item, before] of snapshot) Object.assign(item, before);
+      throw err;
+    }
+  });
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => {
@@ -279,4 +295,33 @@ test('roommates: list only includes people who share a household', async (t) => 
   const asOwner = await call('GET', '/api/roommates', owner);
   assert.deepEqual(asOwner.body.map((r) => r._id), [String(member)]);
   assert.deepEqual((await call('GET', '/api/roommates', outsider)).body, []);
+});
+
+test('transfer requires the owner and a different active member of this household', async t => {
+  const { call, memberships, households } = await setup(t);
+  const transfer = (actor, userId) => call('POST', `/api/households/${hhA}/transfer`, actor, { userId });
+  assert.equal((await transfer(outsider, member)).status, 404);
+  assert.equal((await transfer(member, owner)).status, 403);
+  assert.equal((await transfer(owner, 'invalid')).status, 400);
+  assert.equal((await transfer(owner, owner)).status, 400);
+  assert.equal((await transfer(owner, other)).status, 409);
+  assert.equal((await transfer(owner, member)).status, 200);
+  assert.equal(String(households[0].createdBy), String(member));
+  assert.ok(households[0].codeExpiresAt <= new Date());
+  assert.deepEqual(memberships.map(m => m.role), ['member', 'owner', 'owner']);
+  assert.equal((await transfer(owner, member)).status, 403);
+  assert.equal((await call('DELETE', `/api/households/${hhA}/members/${member}`, member)).status, 400);
+  assert.equal((await call('DELETE', `/api/households/${hhA}/members/${owner}`, owner)).status, 200);
+});
+
+test('ownership conflict rolls back both membership writes', async t => {
+  const { call, households, memberships } = await setup(t);
+  households[0].members = [owner];
+  const result = await call('POST', `/api/households/${hhA}/transfer`, owner, { userId: member });
+  assert.equal(result.status, 409);
+  assert.deepEqual(memberships.map(m => m.role), ['owner', 'member', 'owner']);
+  assert.equal(households[0].createdBy, owner);
+  for (const { arguments: args } of HouseholdMembership.updateOne.mock.calls) {
+    assert.equal(args[2].session.testSession, true);
+  }
 });

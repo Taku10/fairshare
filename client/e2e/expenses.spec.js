@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
   await mockHouseholds(page);
   let expense = null;
   await page.route(summary, route => {
-    const balance = expense ? expense.amount / 2 : 0;
+    const balance = expense && !expense.settledAt ? expense.amount / 2 : 0;
     return route.fulfill({ json: [{ roommateId: me._id, balance }] });
   });
   await page.route(list, route => {
@@ -28,6 +28,11 @@ test.beforeEach(async ({ page }) => {
       splitBetween: [...new Set([...fields.splitBetween, fields.paidBy])].map(member),
     };
     return route.fulfill({ status: 201, json: expense });
+  });
+  await page.route(`${list}/receipt/settlement`, route => {
+    expect(route.request().method()).toBe("PATCH");
+    expense.settledAt = route.request().postDataJSON().settled ? new Date().toISOString() : null;
+    return route.fulfill({ json: { settledAt: expense.settledAt } });
   });
   await page.route(`${list}/receipt`, route => {
     const request = route.request();
@@ -73,6 +78,13 @@ test("add, search, edit and delete an expense with a refreshed balance", async (
   await expect(page.getByText("Grocery delivery", { exact: true })).toBeVisible();
   await expect(page.getByText("You are owed $12.25")).toBeVisible();
 
+  await button(page, "Mark settled").click();
+  await button(page.getByRole("dialog"), "Mark settled").click();
+  await expect(page.getByText("You are all settled up")).toBeVisible();
+  await expect(button(page, "Edit")).toHaveCount(0);
+  await button(page, "Reopen").click();
+  await button(page.getByRole("dialog"), "Reopen").click();
+  await expect(page.getByText("You are owed $12.25")).toBeVisible();
   await button(page, "Delete").click();
   await button(page.getByRole("dialog"), "Delete").click();
   await expect(page.getByText("You are all settled up")).toBeVisible();

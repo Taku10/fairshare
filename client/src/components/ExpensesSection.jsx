@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiDelete, apiGet, apiPost, apiPut } from "../api";
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "../api";
 import { describeBalance, formatMoney } from "../money";
 import Button from "./Button";
 import Card from "./Card";
@@ -18,7 +18,7 @@ function sharePreview(amount, count) {
   return `${approximate ? "About " : ""}${formatMoney(amount / count)} each`;
 }
 
-function ExpensesSection({ householdId, roommates = [], onHouseholdAccessError }) {
+function ExpensesSection({ householdId, currentUserId, roommates = [], onHouseholdAccessError }) {
   const path = `/households/${householdId}/expenses`;
   const names = new Map(roommates.map(member => [member._id, memberName(member)]));
   const [data, setData] = useState(null);
@@ -28,7 +28,7 @@ function ExpensesSection({ householdId, roommates = [], onHouseholdAccessError }
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [deleting, setDeleting] = useState(null);
+  const [pending, setPending] = useState(null);
   const dialog = useRef(null);
   const descriptionInput = useRef(null);
   const mounted = useRef(false);
@@ -77,7 +77,8 @@ function ExpensesSection({ householdId, roommates = [], onHouseholdAccessError }
     } catch (err) {
       if (!mounted.current) return;
       setNotice({ variant: "error", text: err.response?.data?.error || "Could not save your changes. Please try again." });
-      if ([403, 404].includes(err.response?.status)) onHouseholdAccessError?.();
+      if (err.response?.status === 404) refresh();
+      if (err.response?.status === 403) onHouseholdAccessError?.();
     } finally {
       setBusy(false);
     }
@@ -122,10 +123,21 @@ function ExpensesSection({ householdId, roommates = [], onHouseholdAccessError }
     setDraft({ ...draft, paidBy, splitBetween: [...new Set([paidBy, ...participants])] });
   }
 
-  function removeExpense() {
-    const id = deleting._id;
+  function confirmAction() {
+    const { expense, action } = pending;
     dialog.current.close();
-    mutate(() => apiDelete(`${path}/${id}`), "Expense deleted.");
+    const url = `${path}/${expense._id}`;
+    if (action === "Delete") {
+      mutate(() => apiDelete(url), "Expense deleted.");
+    } else {
+      const settled = !expense.settledAt;
+      mutate(() => apiPatch(url + "/settlement", { settled }), settled ? "Expense settled." : "Expense reopened.");
+    }
+  }
+
+  function ask(expense, action) {
+    setPending({ expense, action });
+    dialog.current.showModal();
   }
 
   const feedback = notice && <StatusMessage variant={notice.variant}>{notice.text}</StatusMessage>;
@@ -226,16 +238,24 @@ function ExpensesSection({ householdId, roommates = [], onHouseholdAccessError }
               <li key={expense._id}>
                 <div className="expenses__details">
                   <strong>{expense.description}</strong>
+                  <span className="expenses__state">{expense.settledAt ? "Settled" : "Open"}</span>
                   <p>Paid by {nameOf(expense.paidBy)}{expense.date && <> · <time dateTime={expense.date}>{new Date(expense.date).toLocaleDateString()}</time></>}</p>
                   <p>Split between {expense.splitBetween.map(nameOf).join(", ") || "No members"}</p>
                 </div>
                 <strong>{formatMoney(expense.amount)}</strong>
                 <div className="expenses__buttons">
-                  <Button variant="secondary" disabled={busy} onClick={() => edit(expense)}>Edit</Button>
-                  <Button variant="danger" disabled={busy || Boolean(draft.id)} onClick={() => {
-                    setDeleting(expense);
-                    dialog.current.showModal();
-                  }}>Delete</Button>
+                  {memberId(expense.paidBy) === currentUserId && (
+                    <Button variant="secondary" disabled={busy || Boolean(draft.id)}
+                      onClick={() => ask(expense, expense.settledAt ? "Reopen" : "Mark settled")}>
+                      {expense.settledAt ? "Reopen" : "Mark settled"}
+                    </Button>
+                  )}
+                  {!expense.settledAt && (
+                    <>
+                      <Button variant="secondary" disabled={busy} onClick={() => edit(expense)}>Edit</Button>
+                      <Button variant="danger" disabled={busy || Boolean(draft.id)} onClick={() => ask(expense, "Delete")}>Delete</Button>
+                    </>
+                  )}
                 </div>
               </li>
             ))}
@@ -249,12 +269,16 @@ function ExpensesSection({ householdId, roommates = [], onHouseholdAccessError }
           </nav>
         )}
       </Card>
-      <dialog className="expenses__dialog" ref={dialog} aria-labelledby="expense-delete-title" onClose={() => setDeleting(null)}>
-        <h3 id="expense-delete-title">Delete expense?</h3>
-        <p>This permanently removes “{deleting?.description}” and updates the household balance.</p>
+      <dialog className="expenses__dialog" ref={dialog} aria-labelledby="expense-action" onClose={() => setPending(null)}>
+        <h3 id="expense-action">{pending?.action} “{pending?.expense.description}”?</h3>
+        <p>
+          {pending?.action === "Delete" && "This permanently removes the expense and updates household balances."}
+          {pending?.action === "Mark settled" && "Confirm everyone has reimbursed you in full. This updates balances without sending money."}
+          {pending?.action === "Reopen" && "This includes the original split in household balances again."}
+        </p>
         <div className="expenses__buttons">
           <Button variant="secondary" onClick={() => dialog.current.close()}>Cancel</Button>
-          <Button variant="danger" onClick={removeExpense}>Delete</Button>
+          <Button variant={pending?.action === "Delete" ? "danger" : "primary"} onClick={confirmAction}>{pending?.action}</Button>
         </div>
       </dialog>
     </div>

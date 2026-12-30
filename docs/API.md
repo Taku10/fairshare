@@ -19,11 +19,17 @@ List households where the current user has an active membership. Members are ret
 ### `GET /households/:householdId`
 Get household details (members only). The invite `code` and `codeExpiresAt` are visible to owners only.
 
+### `GET /households/join/:code`
+Preview the household name, ID and member count without joining. Invalid and expired codes return `404`.
+
 ### `POST /households/join/:code`
 Join a household by invite code. Codes are 10 random characters (case-insensitive) and expire after 7 days. Unknown, malformed, expired, and revoked codes all return the same `404`. Limited to 10 attempts per 15 minutes per IP. Legacy codes without an expiry are rejected; an owner must issue a new one.
 
 ### `PUT /households/:householdId`
 Rename a household (owner only). Only `name` is accepted.
+
+### `POST /households/:householdId/transfer`
+The current owner sends `{ "userId": "<active member ID>" }`. The server promotes that member, demotes the owner, updates the household owner pointer (`createdBy`) and expires the invitation in one transaction. Self-transfer returns `400`, a conflicting membership returns `409`, and an unavailable transaction returns `503`. Refresh to verify the result before retrying.
 
 ### `DELETE /households/:householdId`
 Delete a household and its memberships (owner only). Existing chores, expenses, events, and messages are not removed.
@@ -62,7 +68,10 @@ All require an active household membership. Non-members, and nonexistent househo
 - `GET /households/:householdId/chores/:choreId` — get one chore.
 - `POST /households/:householdId/chores` — create a chore. Accepts `title`, `description`, `dueDate`, `assignedTo`. `householdId` is always set from the route; a body value is ignored.
 - `PUT /households/:householdId/chores/:choreId` — update `title`, `description`, `dueDate`, `assignedTo`, `completed`. `householdId` cannot be changed.
+- `POST /households/:householdId/chores/:choreId/reschedule` — send the current `expectedDueDate` as an ISO timestamp. Advances an open repeating chore by one scheduled interval. A stale or non-repeating occurrence returns `409`.
 - `DELETE /households/:householdId/chores/:choreId` — delete a chore.
+
+Create and update accept `frequency` values `once` (default), `daily` or `weekly`. Supply `dueDate` with a repeating frequency. Clearing the date resets the schedule to one-off.
 
 `assignedTo` must be an active member of the household (or `null` to unassign). Lookups, updates, and deletes always include the household filter.
 
@@ -80,8 +89,9 @@ All require an active household membership. Non-members, and nonexistent househo
 - `GET /households/:householdId/expenses/:expenseId` — get one expense.
 - `POST /households/:householdId/expenses` — create an expense. Requires `description`, positive `amount`, and `paidBy`; accepts `splitBetween` and `date`. The payer is always included in the split. `householdId` is always set from the route; a body value is ignored.
 - `PUT /households/:householdId/expenses/:expenseId` — update `description`, `amount`, `date`, `paidBy`, `splitBetween`. `householdId` cannot be changed.
+- `PATCH /households/:householdId/expenses/:expenseId/settlement` — only the recorded payer can send `{ "settled": true }` after full reimbursement or `false` to reopen. Settled expenses remain in history with a `settledAt` timestamp. Reopen before editing or deleting.
 - `DELETE /households/:householdId/expenses/:expenseId` — delete an expense.
-- `GET /households/:householdId/expenses/balances/summary` — the current user's net balance, calculated only from this household's expenses.
+- `GET /households/:householdId/expenses/balances/summary` — the current user's net balance, calculated from this household's open expenses.
 
 On creation the server adds the payer to the split. On update, a supplied `splitBetween` replaces the participant list. Send the complete list, including the payer when they share the cost. The form previews an equal split and marks rounded shares as approximate. The summary uses the server's unrounded shares. A zero net balance does not establish that a specific expense was reimbursed.
 

@@ -42,6 +42,19 @@ function parseDueDate(value) {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
+function applySchedule(fields, { dueDate, frequency }) {
+  if (dueDate !== undefined) {
+    fields.dueDate = parseDueDate(dueDate);
+    if (fields.dueDate === undefined) return 'Invalid dueDate';
+    if (!fields.dueDate) fields.frequency = 'once';
+  }
+  if (frequency !== undefined) {
+    if (!['once', 'daily', 'weekly'].includes(frequency)) return 'Invalid frequency';
+    if (frequency !== 'once' && !fields.dueDate) return 'Repeating chores require a due date';
+    fields.frequency = frequency;
+  }
+}
+
 function handleError(res, err, fallback) {
   if (err.status) return res.status(err.status).json({ error: err.message });
   if (err.name === 'ValidationError' || err.name === 'CastError') {
@@ -92,11 +105,8 @@ router.post('/', async (req, res) => {
     if (req.body.description !== undefined) {
       fields.description = String(req.body.description).substring(0, 500);
     }
-    if (req.body.dueDate !== undefined) {
-      const dueDate = parseDueDate(req.body.dueDate);
-      if (dueDate === undefined) return res.status(400).json({ error: 'Invalid dueDate' });
-      fields.dueDate = dueDate;
-    }
+    const scheduleError = applySchedule(fields, req.body);
+    if (scheduleError) return res.status(400).json({ error: scheduleError });
     if (req.body.assignedTo !== undefined) {
       fields.assignedTo = await resolveAssignee(req.household._id, req.body.assignedTo);
     }
@@ -109,6 +119,36 @@ router.post('/', async (req, res) => {
     res.status(201).json(populated);
   } catch (err) {
     handleError(res, err, 'Failed to create chore');
+  }
+});
+
+router.post('/:choreId/reschedule', async (req, res) => {
+  if (!validChoreId(req, res)) return;
+  const expected = req.body?.expectedDueDate;
+  const dueDate = typeof expected === 'string' && parseDueDate(expected);
+  if (!dueDate) return res.status(400).json({ error: 'A valid expectedDueDate is required' });
+
+  try {
+    const scope = { _id: req.params.choreId, householdId: req.household._id };
+    const chore = await Chore.findOne(scope);
+    if (!chore) return res.status(404).json({ error: 'Chore not found' });
+    const { frequency } = chore;
+    if (!['daily', 'weekly'].includes(frequency)) {
+      return res.status(409).json({ error: 'This chore is not recurring' });
+    }
+    const next = new Date(dueDate);
+    next.setUTCDate(next.getUTCDate() + (frequency === 'weekly' ? 7 : 1));
+
+    // Compare the displayed occurrence in the write itself so retries cannot skip a date.
+    const updated = await Chore.findOneAndUpdate(
+      { ...scope, dueDate, frequency, completed: false },
+      { $set: { dueDate: next } },
+      { new: true, runValidators: true }
+    ).populate('assignedTo');
+    if (!updated) return res.status(409).json({ error: 'This chore changed. Refresh before trying again.' });
+    res.json(updated);
+  } catch (err) {
+    handleError(res, err, 'Failed to reschedule chore');
   }
 });
 
@@ -125,11 +165,8 @@ router.put('/:choreId', async (req, res) => {
     if (req.body.description !== undefined) {
       updates.description = String(req.body.description).substring(0, 500);
     }
-    if (req.body.dueDate !== undefined) {
-      const dueDate = parseDueDate(req.body.dueDate);
-      if (dueDate === undefined) return res.status(400).json({ error: 'Invalid dueDate' });
-      updates.dueDate = dueDate;
-    }
+    const scheduleError = applySchedule(updates, req.body);
+    if (scheduleError) return res.status(400).json({ error: scheduleError });
     if (req.body.assignedTo !== undefined) {
       updates.assignedTo = await resolveAssignee(req.household._id, req.body.assignedTo);
     }

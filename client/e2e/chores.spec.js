@@ -67,6 +67,33 @@ test("create, filter, complete, reopen, edit and delete a chore", async ({ page 
   await expect(row).toHaveCount(0);
 });
 
+test("a recurring chore requires a date and advances without duplicating the chore", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.getByLabel("Chore title").fill("Put out bins");
+  await page.getByLabel("Frequency").selectOption("weekly");
+  await button(page, "Add chore").click();
+  expect(await page.getByLabel("Due date").evaluate(input => input.validity.valueMissing)).toBe(true);
+  await page.getByLabel("Due date").fill("2028-02-28");
+  await button(page, "Add chore").click();
+  const row = page.getByRole("listitem").filter({ hasText: "Put out bins" });
+  await expect(row).toContainText("Weekly");
+  await page.route("**/api/households/a/chores/new/reschedule", route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ expectedDueDate: "2028-02-28T00:00:00.000Z" });
+    return route.fulfill({ json: {
+      _id: "new", title: "Put out bins", frequency: "weekly", dueDate: "2028-03-06T00:00:00.000Z",
+    } });
+  });
+  await button(row, "Done & reschedule").click();
+  await expect(row).toContainText("Due Mar 6");
+  await expect(row).toHaveCount(1);
+  await button(row, "Edit").click();
+  await expect(page.getByLabel("Frequency")).toHaveValue("weekly");
+  await page.getByLabel("Frequency").selectOption("once");
+  await button(page, "Save changes").click();
+  await expect(button(row, "Done")).toBeVisible();
+});
+
 for (const width of [320, 1280]) {
   test(`dropdowns have a single inset indicator at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 840 });
@@ -77,7 +104,7 @@ for (const width of [320, 1280]) {
       return { height: box.height, right: box.right, appearance: style.appearance,
         padding: parseFloat(style.paddingRight), position: style.backgroundPositionY };
     }));
-    expect(controls).toHaveLength(4);
+    expect(controls).toHaveLength(5);
     for (const control of controls) {
       expect(control.height).toBeGreaterThanOrEqual(44);
       expect(control.right).toBeLessThanOrEqual(width);

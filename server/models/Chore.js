@@ -9,6 +9,7 @@ const choreSchema = new mongoose.Schema({
   description: String,
   assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'Roommate' },
   dueDate: Date,
+  frequency: { type: String, enum: ['once', 'daily', 'weekly'], default: 'once' },
   completed: { type: Boolean, default: false },
   completedAt: Date,
   createdAt: { type: Date, default: Date.now },

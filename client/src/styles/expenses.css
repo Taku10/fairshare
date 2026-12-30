@@ -218,3 +218,23 @@
     padding-inline: 0.5rem;
   }
 }
+
+.expenses__state {
+  display: inline-block;
+  margin-inline-start: var(--space-2);
+  padding: 0.1rem 0.55rem;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+}
+
+@container (max-width: 44rem) {
+  .expenses__history li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .expenses__history .expenses__buttons {
+    grid-column: 1 / -1;
+  }
+}
