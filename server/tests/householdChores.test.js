@@ -205,3 +205,39 @@ test('members can set a calendar date, then clear the due date and assignee', as
   assert.equal(updated.body.assignedTo, null);
   assert.equal(updated.body.dueDate, null);
 });
+
+test('repeating chores require a supported frequency and due date', async t => {
+  const { call } = await setup(t);
+  const path = base(householdA);
+  const fields = { title: 'Bins', frequency: 'weekly', dueDate: '2028-02-28' };
+  for (const invalid of [{ dueDate: null }, { dueDate: 'invalid' }, { frequency: 'hourly' }]) {
+    assert.equal((await call('POST', path, userA, { ...fields, ...invalid })).status, 400);
+  }
+  const created = await call('POST', path, userA, fields);
+  const item = `${path}/${created.body._id}`;
+  assert.equal((await call('PUT', item, userA, { frequency: 'daily' })).status, 400);
+  const cleared = await call('PUT', item, userA, { dueDate: null });
+  assert.equal(cleared.body.frequency, 'once');
+  const stale = { expectedDueDate: created.body.dueDate };
+  assert.equal((await call('POST', `${item}/reschedule`, userA, stale)).status, 409);
+});
+
+for (const [frequency, next] of [['daily', '2028-02-29'], ['weekly', '2028-03-06']]) {
+  test(`${frequency} completion advances one occurrence atomically within its household`, async t => {
+    const { call, chores } = await setup(t);
+    const created = await call('POST', base(householdA), userA, {
+      title: 'Laundry', frequency, dueDate: '2028-02-28',
+    });
+    const action = `/${created.body._id}/reschedule`;
+    const body = { expectedDueDate: created.body.dueDate };
+    const path = base(householdA) + action;
+    assert.equal((await call('POST', path, userA, {})).status, 400);
+    assert.equal((await call('POST', base(householdB) + action, userB, body)).status, 404);
+    assert.equal((await call('POST', path, userB, body)).status, 404);
+    const results = await Promise.all([userA, userA2].map(user => call('POST', path, user, body)));
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    assert.equal(chores.length, 1);
+    assert.equal(chores[0].completed, false);
+    assert.equal(chores[0].dueDate.toISOString(), next + 'T00:00:00.000Z');
+  });
+}
