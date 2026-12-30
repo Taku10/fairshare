@@ -9,6 +9,7 @@ const Expense = require('../models/Expense');
 const Household = require('../models/Household');
 const HouseholdMembership = require('../models/HouseholdMembership');
 const householdMessagesRouter = require('../routes/householdMessages');
+const { createChatFeed, revokeChat } = require('../sockets/chatFeed');
 const { registerChatHandlers } = require('../sockets/chat');
 
 const id = () => new mongoose.Types.ObjectId();
@@ -20,6 +21,8 @@ const householdB = id();
 function matches(doc, filter) {
   return Object.entries(filter).every(([key, value]) => {
     if (key === '$or') return value.some((branch) => matches(doc, branch));
+    if (value === null) return doc[key] == null;
+    if (value.$in) return value.$in.map(String).includes(String(doc[key]));
     return String(doc[key]) === String(value);
   });
 }
@@ -27,6 +30,7 @@ function matches(doc, filter) {
 function query(resolve) {
   const q = {
     sort: () => q,
+    limit: () => q,
     populate: () => q,
     lean: () => q,
     then: (onFulfilled, onRejected) => Promise.resolve().then(resolve).then(onFulfilled, onRejected),
@@ -43,6 +47,8 @@ function mockData(t) {
   ];
   const households = [{ _id: householdA }, { _id: householdB }];
 
+  t.mock.method(Household, 'exists', async filter => households.some(h => matches(h, filter)));
+  t.mock.method(HouseholdMembership, 'find', filter => query(() => memberships.filter(m => matches(m, filter))));
   t.mock.method(Household, 'findById', async (hid) =>
     households.find((h) => String(h._id) === String(hid)) || null
   );
@@ -57,7 +63,7 @@ function mockData(t) {
     messages.push(message);
     return message;
   });
-  return { messages, chores };
+  return { messages, chores, memberships, households };
 }
 
 function setupHttp(t) {
@@ -110,6 +116,7 @@ test('messages: members can post and read in their own household', async (t) => 
 test('messages: legacy roomId messages are still readable in their household', async (t) => {
   const { call, messages } = await setupHttp(t);
   messages.push({ _id: id(), roomId: householdA, text: 'old' });
+  messages.push({ _id: id(), roomId: householdA, householdId: householdB, text: 'private' });
   const list = await call('GET', base(householdA), userA);
   assert.deepEqual(list.body.map((m) => m.text), ['old']);
 });
@@ -173,24 +180,35 @@ function fakeSocket(roommateId) {
   const handlers = {};
   return {
     user: { roommateId },
+    connected: true,
+    leave(room) { this.rooms.delete(room); },
     rooms: new Set(),
     emitted: [],
     on(event, handler) { handlers[event] = handler; },
     join(room) { this.rooms.add(room); },
     emit(event, payload) { this.emitted.push([event, payload]); },
-    trigger: (event, payload) => handlers[event](payload),
+    trigger: (event, ...args) => handlers[event](...args),
   };
 }
 
-function fakeIo() {
-  const broadcasts = [];
-  return { broadcasts, to: (room) => ({ emit: (event, payload) => broadcasts.push([room, event, payload]) }) };
+function setupFeed(t, socket) {
+  const rooms = new Map();
+  socket.join = room => {
+    socket.rooms.add(room);
+    rooms.set(room, new Set(['client']));
+  };
+  const feed = createChatFeed({ sockets: {
+    adapter: { rooms }, sockets: new Map([['client', socket]]),
+  } });
+  t.after(feed.close);
+  registerChatHandlers(feed, socket);
+  return feed;
 }
 
 test('socket: a member can join their own household channel', async (t) => {
   mockData(t);
   const socket = fakeSocket(userA);
-  registerChatHandlers(fakeIo(), socket);
+  setupFeed(t, socket);
   await socket.trigger('joinHousehold', String(householdA));
   assert.ok(socket.rooms.has(String(householdA)));
   assert.deepEqual(socket.emitted, []);
@@ -199,7 +217,7 @@ test('socket: a member can join their own household channel', async (t) => {
 test('socket: a user cannot join another household by guessing its ID', async (t) => {
   mockData(t);
   const socket = fakeSocket(userA);
-  registerChatHandlers(fakeIo(), socket);
+  setupFeed(t, socket);
   await socket.trigger('joinHousehold', String(householdB));
   assert.equal(socket.rooms.size, 0);
   assert.deepEqual(socket.emitted, [['errorMessage', 'Household not found']]);
@@ -208,7 +226,7 @@ test('socket: a user cannot join another household by guessing its ID', async (t
 test('socket: malformed or missing household IDs are rejected without joining', async (t) => {
   mockData(t);
   const socket = fakeSocket(userA);
-  registerChatHandlers(fakeIo(), socket);
+  setupFeed(t, socket);
   for (const bad of ['nope', undefined, null, 5, { $ne: null }, String(id()), '']) {
     await socket.trigger('joinHousehold', bad);
   }
@@ -219,7 +237,7 @@ test('socket: malformed or missing household IDs are rejected without joining', 
 test('socket: denial message is identical for missing and unauthorized households', async (t) => {
   mockData(t);
   const socket = fakeSocket(userA);
-  registerChatHandlers(fakeIo(), socket);
+  setupFeed(t, socket);
   await socket.trigger('joinHousehold', String(householdB));
   await socket.trigger('joinHousehold', String(id()));
   assert.equal(socket.emitted[0][1], socket.emitted[1][1]);
@@ -227,34 +245,36 @@ test('socket: denial message is identical for missing and unauthorized household
 
 test('socket: a member can send a message that is broadcast to their household only', async (t) => {
   const { messages } = mockData(t);
-  const io = fakeIo();
   const socket = fakeSocket(userA);
-  registerChatHandlers(io, socket);
-  await socket.trigger('sendMessage', { householdId: String(householdA), text: ' hi ' });
-
+  const feed = setupFeed(t, socket);
+  const joined = t.mock.fn();
+  const sent = t.mock.fn();
+  await socket.trigger('joinHousehold', String(householdA), joined);
+  assert.deepEqual(joined.mock.calls[0].arguments, [true]);
+  await socket.trigger('sendMessage', { householdId: String(householdA), text: ' hi ' }, sent);
+  assert.deepEqual(sent.mock.calls[0].arguments, [true]);
   assert.equal(messages.length, 1);
   assert.equal(messages[0].text, 'hi');
-  assert.equal(io.broadcasts.length, 1);
-  assert.equal(io.broadcasts[0][0], String(householdA));
-  assert.equal(io.broadcasts[0][1], 'chatMessage');
+  messages.push({ _id: id(), householdId: householdB, text: 'private' });
+  await feed.tick();
+  await feed.tick();
+  assert.deepEqual(socket.emitted, [['chatMessage', messages[0]]]);
 });
 
 test('socket: a user cannot send a message into another household', async (t) => {
   const { messages } = mockData(t);
-  const io = fakeIo();
   const socket = fakeSocket(userA);
-  registerChatHandlers(io, socket);
+  setupFeed(t, socket);
   await socket.trigger('sendMessage', { householdId: String(householdB), text: 'intruder' });
 
   assert.equal(messages.length, 0);
-  assert.equal(io.broadcasts.length, 0);
   assert.deepEqual(socket.emitted, [['errorMessage', 'Household not found']]);
 });
 
 test('socket: ignores empty, non-string, and malformed payloads', async (t) => {
   const { messages } = mockData(t);
   const socket = fakeSocket(userA);
-  registerChatHandlers(fakeIo(), socket);
+  setupFeed(t, socket);
   for (const payload of [undefined, null, {}, { householdId: String(householdA) }, { householdId: String(householdA), text: '  ' }, { householdId: String(householdA), text: { $gt: '' } }]) {
     await socket.trigger('sendMessage', payload);
   }
@@ -262,7 +282,6 @@ test('socket: ignores empty, non-string, and malformed payloads', async (t) => {
 });
 
 test('ending membership evicts only that member from household chat', () => {
-  const { revokeChat } = require('../sockets/chat');
   const room = String(householdA);
   const a = fakeSocket(userA);
   const b = fakeSocket(userB);
@@ -280,4 +299,84 @@ test('ending membership evicts only that member from household chat', () => {
   assert.equal(b.rooms.has(room), true);
   revokeChat(io, householdA);
   assert.equal(b.rooms.has(room), false);
+});
+
+test('socket: rejects a related chore from another household without acknowledging a send', async t => {
+  const { chores, messages } = mockData(t);
+  const socket = fakeSocket(userA);
+  setupFeed(t, socket);
+  const chore = { _id: id(), householdId: householdB };
+  chores.push(chore);
+  await socket.trigger('sendMessage', {
+    householdId: String(householdA), text: 'test', relatedType: 'chore', relatedId: String(chore._id),
+  }, assert.fail);
+  assert.deepEqual(socket.emitted, [['errorMessage', 'Invalid related item']]);
+  assert.equal(messages.length, 0);
+});
+
+for (const reason of ['membership removed', 'household deleted']) {
+  test('feed revokes access on a different instance after ' + reason, async t => {
+    const { messages, households, memberships } = mockData(t);
+    const socket = fakeSocket(userA);
+    const feed = setupFeed(t, socket);
+    await socket.trigger('joinHousehold', String(householdA));
+    if (reason === 'household deleted') households.shift();
+    else memberships.shift();
+    messages.push({ _id: id(), householdId: householdA, text: 'private' });
+    await feed.tick();
+    assert.equal(socket.rooms.size, 0);
+    assert.deepEqual(socket.emitted, [['errorMessage', 'Household not found']]);
+  });
+}
+
+test('feed skips history and retries a failed access check without losing a late insert', async t => {
+  const { messages } = mockData(t);
+  messages.push({ _id: id(), householdId: householdA, text: 'history' });
+  const socket = fakeSocket(userA);
+  const feed = setupFeed(t, socket);
+  await socket.trigger('joinHousehold', String(householdA));
+  const late = { _id: id(), householdId: householdA, text: 'late' };
+  messages.unshift(late);
+  HouseholdMembership.find.mock.mockImplementationOnce(() => { throw new Error('offline'); });
+  const warning = t.mock.method(console, 'warn', () => {});
+  await feed.tick();
+  assert.deepEqual(socket.emitted, []);
+  assert.equal(warning.mock.callCount(), 1);
+  await feed.tick();
+  assert.deepEqual(socket.emitted, [['chatMessage', late]]);
+});
+
+test('feed forces a history reload when the entire window changes', async t => {
+  const { messages } = mockData(t);
+  const socket = fakeSocket(userA);
+  socket.conn = { close: t.mock.fn() };
+  const feed = setupFeed(t, socket);
+  await socket.trigger('joinHousehold', String(householdA));
+  for (let i = 0; i < 100; i++) messages.push({ _id: id(), householdId: householdA });
+  await feed.tick();
+  assert.equal(socket.conn.close.mock.callCount(), 1);
+  assert.deepEqual(socket.emitted, []);
+});
+
+test('feed evicts an idle subscriber even without a new message', async t => {
+  const { memberships } = mockData(t);
+  const socket = fakeSocket(userA);
+  const feed = setupFeed(t, socket);
+  await socket.trigger('joinHousehold', String(householdA));
+  memberships.shift();
+  await feed.tick();
+  assert.equal(socket.rooms.size, 0);
+  assert.deepEqual(socket.emitted, [['errorMessage', 'Household not found']]);
+});
+
+test('a refresh already in progress cannot deliver after shutdown', async t => {
+  const { messages } = mockData(t);
+  const socket = fakeSocket(userA);
+  const feed = setupFeed(t, socket);
+  await socket.trigger('joinHousehold', String(householdA));
+  messages.push({ _id: id(), householdId: householdA, text: 'new' });
+  const inFlight = feed.tick();
+  feed.close();
+  await inFlight;
+  assert.deepEqual(socket.emitted, []);
 });

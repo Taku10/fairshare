@@ -30,7 +30,7 @@ test('indexes household-owned records by their list sort order', () => {
     [Chore, { householdId: 1, createdAt: -1 }],
     [Expense, { householdId: 1, date: -1 }],
     [Event, { householdId: 1, startDate: 1 }],
-    [ChatMessage, { householdId: 1, createdAt: 1 }],
+    [ChatMessage, { householdId: 1, createdAt: 1, _id: 1 }],
   ]);
 
   for (const [Model, expectedIndex] of expectedIndexes) {

@@ -8,7 +8,8 @@ const rateLimit = require('express-rate-limit');
 
 const admin = require('./firebaseAdmin');
 const Roommate = require('./models/Roommate');
-const { registerChatHandlers, revokeChat } = require('./sockets/chat');
+const { registerChatHandlers } = require('./sockets/chat');
+const { createChatFeed, revokeChat } = require('./sockets/chatFeed');
 const { isDevAuthBypassEnabled } = require('./utils/devAuth');
 
 const { installRuntime, handleRequestError, createWriteLimiter } = require('./runtime');
@@ -142,12 +143,14 @@ io.use(async (socket, next) => {
   }
 });
 
-io.on('connection', socket => registerChatHandlers(io, socket));
+const feed = createChatFeed(io);
+io.on('connection', socket => registerChatHandlers(feed, socket));
 
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
+  feed.close();
   const deadline = setTimeout(() => {
     console.error('Shutdown deadline exceeded');
     process.exit(1);
