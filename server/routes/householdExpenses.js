@@ -78,8 +78,8 @@ router.get('/', async (req, res) => {
   try {
     const expenses = await Expense.find({ householdId: req.household._id })
       .sort({ date: -1 })
-      .populate('paidBy')
-      .populate('splitBetween');
+      .populate('paidBy', 'displayName email')
+      .populate('splitBetween', 'displayName email');
     res.json(expenses);
   } catch (err) {
     handleError(res, err, 'Failed to fetch expenses');
@@ -93,6 +93,7 @@ router.get('/balances/summary', async (req, res) => {
     const balances = {};
 
     for (const expense of expenses) {
+      if (expense.settledAt) continue;
       const split = (expense.splitBetween || []).map(String);
       if (!expense.paidBy || split.length === 0) continue;
 
@@ -128,8 +129,8 @@ router.get('/:expenseId', async (req, res) => {
       _id: req.params.expenseId,
       householdId: req.household._id,
     })
-      .populate('paidBy')
-      .populate('splitBetween');
+      .populate('paidBy', 'displayName email')
+      .populate('splitBetween', 'displayName email');
     if (!expense) return res.status(404).json({ error: 'Expense not found' });
     res.json(expense);
   } catch (err) {
@@ -160,11 +161,30 @@ router.post('/', async (req, res) => {
       _id: expense._id,
       householdId: req.household._id,
     })
-      .populate('paidBy')
-      .populate('splitBetween');
+      .populate('paidBy', 'displayName email')
+      .populate('splitBetween', 'displayName email');
     res.status(201).json(populated);
   } catch (err) {
     handleError(res, err, 'Failed to create expense');
+  }
+});
+
+// Record the payer's confirmation of full reimbursement. No payment is made.
+router.patch('/:expenseId/settlement', async (req, res) => {
+  if (!validExpenseId(req, res)) return;
+  if (typeof req.body?.settled !== 'boolean') {
+    return res.status(400).json({ error: 'Specify whether the expense is settled.' });
+  }
+  try {
+    const expense = await Expense.findOneAndUpdate(
+      { _id: req.params.expenseId, householdId: req.household._id, paidBy: req.user.roommateId },
+      { $set: { settledAt: req.body.settled ? new Date() : null } },
+      { new: true }
+    );
+    if (!expense) return res.status(404).json({ error: 'Expense unavailable for this payer.' });
+    res.json({ settledAt: expense.settledAt });
+  } catch (err) {
+    handleError(res, err, 'Failed to update settlement');
   }
 });
 
@@ -202,12 +222,12 @@ router.put('/:expenseId', async (req, res) => {
 
     // householdId and every other field in the body are intentionally ignored.
     const updated = await Expense.findOneAndUpdate(
-      { _id: req.params.expenseId, householdId: req.household._id },
+      { _id: req.params.expenseId, householdId: req.household._id, settledAt: null },
       { $set: updates },
       { new: true, runValidators: true }
     )
-      .populate('paidBy')
-      .populate('splitBetween');
+      .populate('paidBy', 'displayName email')
+      .populate('splitBetween', 'displayName email');
 
     if (!updated) return res.status(404).json({ error: 'Expense not found' });
     res.json(updated);
@@ -222,6 +242,7 @@ router.delete('/:expenseId', async (req, res) => {
     const deleted = await Expense.findOneAndDelete({
       _id: req.params.expenseId,
       householdId: req.household._id,
+      settledAt: null,
     });
     if (!deleted) return res.status(404).json({ error: 'Expense not found' });
     res.json({ message: 'Expense deleted' });

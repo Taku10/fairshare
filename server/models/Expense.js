@@ -10,6 +10,7 @@ const expenseSchema = new mongoose.Schema({
   amount: { type: Number, required: true },
   paidBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Roommate', required: true },
   splitBetween: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Roommate', required: true }],
+  settledAt: { type: Date, default: null },
   date: { type: Date, default: Date.now },
   createdAt: { type: Date, default: Date.now },
 });
