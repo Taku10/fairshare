@@ -83,6 +83,8 @@ All require an active household membership. Non-members, and nonexistent househo
 - `DELETE /households/:householdId/expenses/:expenseId` — delete an expense.
 - `GET /households/:householdId/expenses/balances/summary` — the current user's net balance, calculated only from this household's expenses.
 
+On creation the server adds the payer to the split. On update, a supplied `splitBetween` replaces the participant list. Send the complete list, including the payer when they share the cost. The form previews an equal split and marks rounded shares as approximate. The summary uses the server's unrounded shares. A zero net balance does not establish that a specific expense was reimbursed.
+
 The payer and everyone in `splitBetween` must be active members of the household. Lookups, updates, and deletes always include the household filter.
 
 ### Legacy routes removed

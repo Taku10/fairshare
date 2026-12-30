@@ -4,10 +4,7 @@ import { formatDueDate, isOverdue } from "../choreDates";
 import Button from "./Button";
 import Card from "./Card";
 import StatusMessage from "./StatusMessage";
-
-function formatMoney(amount) {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(Math.abs(amount));
-}
+import { describeBalance } from "../money";
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -68,15 +65,7 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
   );
   const overdueCount = myOpenChores.filter((chore) => isOverdue(chore)).length;
 
-  let balanceText = "You are all settled up.";
-  let balanceClass = "";
-  if (balance > 0.005) {
-    balanceText = `You are owed ${formatMoney(balance)}`;
-    balanceClass = "overview__amount--positive";
-  } else if (balance < -0.005) {
-    balanceText = `You owe ${formatMoney(balance)}`;
-    balanceClass = "overview__amount--negative";
-  }
+  const { text, tone } = describeBalance(balance);
 
   return (
     <div className="overview">
@@ -115,7 +104,7 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
 
         <Card as="section" className="overview__card" aria-labelledby="overview-balance">
           <h3 id="overview-balance">Current balance</h3>
-          <p className={`overview__amount ${balanceClass}`}>{balanceText}</p>
+          <p className={`overview__amount overview__amount--${tone}`}>{text}</p>
           <Button variant="secondary" onClick={() => onNavigate("expenses")}>View expenses</Button>
         </Card>
 
