@@ -38,7 +38,7 @@ function FairShareApp() {
     }
   }, []);
 
-  const loadHouseholds = useCallback(async (preferredId) => {
+  const loadHouseholds = useCallback(async (preferredId, deniedId) => {
     const requestId = ++requestSequence.current;
     try {
       setHouseholdsLoading(true);
@@ -49,9 +49,12 @@ function FairShareApp() {
       setActiveHouseholdId((currentId) => {
         const savedId = window.localStorage.getItem(householdStorageKey);
         const requestedId = preferredId || currentId || savedId;
-        const nextId = nextHouseholds.some((household) => household._id === requestedId)
+        // A stale list may still contain the denied household. Do not
+        // immediately remount it and repeat the failing request.
+        const available = nextHouseholds.filter((item) => item._id !== deniedId);
+        const nextId = available.some((household) => household._id === requestedId)
           ? requestedId
-          : nextHouseholds[0]?._id || "";
+          : available[0]?._id || "";
         if (nextId) window.localStorage.setItem(householdStorageKey, nextId);
         else window.localStorage.removeItem(householdStorageKey);
         return nextId;
@@ -112,8 +115,8 @@ function FairShareApp() {
     // Clear inaccessible data even if refreshing the list fails.
     setHouseholds([]);
     setActiveHouseholdId("");
-    return loadHouseholds();
-  }, [loadHouseholds]);
+    return loadHouseholds(undefined, activeHouseholdId);
+  }, [loadHouseholds, activeHouseholdId]);
 
   function updateInvite(householdId, invite) {
     setHouseholds((current) => current.map((household) =>
@@ -160,7 +163,7 @@ function FairShareApp() {
                   onChange={(event) => selectHousehold(event.target.value)}
                   disabled={householdsLoading || households.length === 0}
                 >
-                  {households.length === 0 && <option value="">No households</option>}
+                  {!activeHouseholdId && <option value="" disabled>{households.length ? "Select a household" : "No households"}</option>}
                   {households.map((household) => (
                     <option key={household._id} value={household._id}>{household.name}</option>
                   ))}
@@ -173,7 +176,10 @@ function FairShareApp() {
                   onClick={() => loadHouseholds()}
                   disabled={householdsLoading}
                 >
-                  Refresh
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 2v6h-6" />
+                  </svg>
                 </Button>
               </div>
               <div className="profile-menu" ref={profileMenuRef}>
@@ -190,7 +196,7 @@ function FairShareApp() {
                   <span className="profile-menu__name">
                     {profile?.displayName || currentUser?.displayName || currentUser?.email?.split("@")[0]}
                   </span>
-                  <span aria-hidden="true">⌄</span>
+                  <svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path fill="currentColor" d="M0 0h10L5 5z" /></svg>
                 </button>
                 <div id="profile-menu-panel" className="profile-menu__panel" hidden={!profileMenuOpen}>
                     <div className="profile-menu__identity">

@@ -237,8 +237,9 @@
   padding: 1.25rem;
 }
 
-.household-actions div {
-  flex-wrap: wrap;
+.household-actions .onboarding__actions {
+  margin-top: var(--space-3);
+  justify-content: flex-start;
 }
 
 .content {
@@ -387,5 +388,26 @@
 
   .section h2 {
     font-size: 1.3rem;
+  }
+}
+
+.header-household .btn {
+  width: 2.75rem;
+  flex: none;
+  padding: 0;
+}
+
+@media (max-width: 360px) {
+  .tab-navigation {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tab-button {
+    font-size: 0.8125rem;
+    min-height: 2.75rem;
+  }
+
+  .app-shell__main {
+    padding-bottom: calc(8rem + env(safe-area-inset-bottom));
   }
 }
