@@ -36,6 +36,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check household workflows in Chromium
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:e2e
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
