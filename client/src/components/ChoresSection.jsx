@@ -1,331 +1,281 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
-import ConfirmDialog from "./ConfirmDialog";
+import { dateKey, formatDueDate, isOverdue } from "../choreDates";
+import Button from "./Button";
+import Card from "./Card";
+import EmptyState from "./EmptyState";
+import StatusMessage from "./StatusMessage";
+import "../styles/chores.css";
 
-function ChoresSection({ householdId, roommates, onHouseholdAccessError }) {
-    const [chores, setChores] = useState([]);
-    const [title, setTitle] = useState("");
-    const [assignedTo, setAssignedTo] = useState("");
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
-    const [editingChoreId, setEditingChoreId] = useState(null);
-    const [search, setSearch] = useState("");
-    const [filterStatus, setFilterStatus] = useState("all");
-    const [filterAssignee, setFilterAssignee] = useState("all");
-    const [currentPage, setCurrentPage] = useState(1);
-    const itemsPerPage = 5;
-    const [confirmDelete, setConfirmDelete] = useState(null);
+const PAGE_SIZE = 5;
+const emptyDraft = { title: "", assignedTo: "", dueDate: "" };
+const allChores = { search: "", status: "all", assignee: "all", mine: false };
 
-    const fetchChores = useCallback(async () => {
-        try {
-            setLoading(true);
-            const res = await apiGet(`/households/${householdId}/chores`);
-            setChores(Array.isArray(res.data) ? res.data : []);
-            setError("");
-        } catch (err) {
-            console.error(err);
-            setError("Failed to load chores");
-            if (err.response?.status === 404) onHouseholdAccessError?.();
-        } finally {
-            setLoading(false);
-        }
-    }, [householdId, onHouseholdAccessError]);
+function memberName(member) {
+  return member?.displayName || member?.email?.split("@")[0] || "Household member";
+}
 
-    useEffect(() => {
-        fetchChores();
-    }, [fetchChores]);
+function assigneeId(chore) {
+  return chore.assignedTo?._id || chore.assignedTo || "";
+}
 
-    async function handleAddChore(e) {
-        e.preventDefault();
-        setError("");
+function ChoresSection({ householdId, roommates = [], currentUserId, onHouseholdAccessError }) {
+  const path = `/households/${householdId}/chores`;
+  const [chores, setChores] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [draft, setDraft] = useState(emptyDraft);
+  const [filters, setFilters] = useState(allChores);
+  const [page, setPage] = useState(1);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const titleInput = useRef(null);
+  const dialog = useRef(null);
+  const active = useRef(false);
 
-        // Validation
-        if (!title.trim()) {
-            setError("Chore title is required");
-            return;
-        }
-
-        if (title.trim().length > 100) {
-            setError("Chore title must be less than 100 characters");
-            return;
-        }
-
-        try {
-            const payload = { title: title.trim(), assignedTo: assignedTo || undefined };
-            let res;
-            if (editingChoreId) {
-                res = await apiPut(`/households/${householdId}/chores/${editingChoreId}`, payload);
-                setChores((prev) => prev.map((c) => (c._id === editingChoreId ? res.data : c)));
-            } else {
-                res = await apiPost(`/households/${householdId}/chores`, payload);
-                setChores((prev) => [res.data, ...prev]);
-            }
-
-            setTitle("");
-            setAssignedTo("");
-            setEditingChoreId(null);
-            setError("");
-        } catch (err) {
-            console.error(err);
-            setError(err.response?.data?.message || "Failed to save chore. Please try again.");
-        }
+  useEffect(() => {
+    let cancelled = false;
+    active.current = true;
+    async function load() {
+      try {
+        const { data } = await apiGet(path);
+        if (!Array.isArray(data)) throw new Error("Expected a list of chores");
+        if (!cancelled) setChores(data);
+      } catch (err) {
+        if (cancelled) return;
+        setLoadError("Could not load chores. Check your connection and try again.");
+        if ([403, 404].includes(err.response?.status)) onHouseholdAccessError?.();
+      }
     }
+    load();
+    return () => {
+      cancelled = true;
+      active.current = false;
+    };
+  }, [path, retry, onHouseholdAccessError]);
 
-    async function handleDeleteChore(id) {
-        setConfirmDelete(id);
+  function filterBy(changes) {
+    setFilters({ ...filters, ...changes });
+    setPage(1);
+  }
+
+  function edit(chore) {
+    setNotice(null);
+    setDraft({
+      id: chore._id,
+      title: chore.title,
+      assignedTo: assigneeId(chore),
+      dueDate: dateKey(chore.dueDate),
+    });
+    titleInput.current.focus();
+  }
+
+  async function mutate(action, message) {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await action();
+      setNotice({ variant: "success", message });
+    } catch (err) {
+      if (!active.current) return;
+      const status = err.response?.status;
+      if (status === 403 || status === 404) {
+        setLoadError("This chore or household is no longer available.");
+        onHouseholdAccessError?.();
+      } else {
+        setNotice({
+          variant: "error",
+          message: err.response?.data?.error || "Could not save your changes. Please try again.",
+        });
+      }
+    } finally {
+      setBusy(false);
     }
+  }
 
-    async function confirmDeleteChore() {
-        const id = confirmDelete;
-        setConfirmDelete(null);
+  async function update(id, fields) {
+    const { data } = await apiPut(`${path}/${id}`, fields);
+    setChores((items) => items.map((item) => item._id === id ? data : item));
+  }
 
-        try {
-            setError("");
-            await apiDelete(`/households/${householdId}/chores/${id}`);
-            setChores((prev) => prev.filter((c) => c._id !== id));
-        } catch (err) {
-            console.error(err);
-            setError(err.response?.data?.message || "Failed to delete chore. Please try again.");
-        }
+  function save(event) {
+    event.preventDefault();
+    const title = draft.title.trim();
+    if (!title) {
+      setNotice({ variant: "error", message: "Enter a chore title." });
+      titleInput.current.focus();
+      return;
     }
+    const fields = { title, assignedTo: draft.assignedTo || null, dueDate: draft.dueDate || null };
+    mutate(async () => {
+      if (draft.id) {
+        await update(draft.id, fields);
+      } else {
+        const { data } = await apiPost(path, fields);
+        setChores((items) => [data, ...items]);
+        filterBy(allChores);
+      }
+      setDraft(emptyDraft);
+    }, draft.id ? "Chore updated." : "Chore added.");
+  }
 
-    async function toggleComplete(chore) {
-        try {
-            const res = await apiPut(`/households/${householdId}/chores/${chore._id}`, { completed: !chore.completed });
-            setChores((prev) => prev.map((c) => (c._id === chore._id ? res.data : c)));
-        } catch (err) {
-            console.error(err);
-            setError("Failed to update chore");
-        }
-    }
+  function remove() {
+    const id = pendingDelete._id;
+    dialog.current.close();
+    mutate(async () => {
+      await apiDelete(`${path}/${id}`);
+      setChores((items) => items.filter((item) => item._id !== id));
+      if (draft.id === id) setDraft(emptyDraft);
+    }, "Chore deleted.");
+  }
 
+  if (loadError) {
     return (
-        <div className="section">
-            <ConfirmDialog
-                isOpen={confirmDelete !== null}
-                title="Delete Chore"
-                message="Are you sure you want to delete this chore? This action cannot be undone."
-                onConfirm={confirmDeleteChore}
-                onCancel={() => setConfirmDelete(null)}
-            />
-            <h2>Chores</h2>
-
-            <form onSubmit={handleAddChore} className="form-group">
-                <input
-                    type="text"
-                    placeholder="Enter chore title..."
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    className="form-input"
-                />
-                <select
-                    value={assignedTo}
-                    onChange={(e) => setAssignedTo(e.target.value)}
-                    className="form-select"
-                >
-                    <option value="">Unassigned</option>
-                    {roommates.map((rm) => (
-                        <option key={rm._id} value={rm._id}>
-                            {rm.displayName || rm.email?.split("@")[0] || "Roommate"}
-                        </option>
-                    ))}
-                </select>
-                <button type="submit" className="btn btn-primary">
-                    {editingChoreId ? "💾 Save" : "➕ Add"}
-                </button>
-                {editingChoreId && (
-                    <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => {
-                            setEditingChoreId(null);
-                            setTitle("");
-                            setAssignedTo("");
-                        }}
-                    >
-                        ✖️ Cancel
-                    </button>
-                )}
-            </form>
-
-            <div className="form-group" style={{ marginTop: "1rem", display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-                <input
-                    type="text"
-                    placeholder="Search chores by title..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="form-input"
-                    style={{ flex: 1, minWidth: "200px" }}
-                />
-                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-                    <span style={{ fontSize: "0.9rem", color: "var(--text-light)" }}>Status:</span>
-                    {["all", "open", "completed"].map((s) => (
-                        <button
-                            key={s}
-                            type="button"
-                            className={`btn ${filterStatus === s ? "btn-primary" : "btn-secondary"}`}
-                            onClick={() => setFilterStatus(s)}
-                        >
-                            {s === "all" ? "All" : s === "open" ? "Open" : "Completed"}
-                        </button>
-                    ))}
-                </div>
-                <select
-                    value={filterAssignee}
-                    onChange={(e) => setFilterAssignee(e.target.value)}
-                    className="form-select"
-                    style={{ minWidth: "150px" }}
-                >
-                    <option value="all">All Assignees</option>
-                    <option value="unassigned">Unassigned</option>
-                    {roommates.map((rm) => (
-                        <option key={rm._id} value={rm._id}>
-                            {rm.displayName || rm.email?.split("@")[0] || "Roommate"}
-                        </option>
-                    ))}
-                </select>
-                <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => {
-                        setSearch("");
-                        setFilterStatus("all");
-                        setFilterAssignee("all");
-                    }}
-                >
-                    Reset
-                </button>
-            </div>
-
-            {loading && (
-                <div className="loading">
-                    <span className="loading-spinner"></span> Loading chores...
-                </div>
-            )}
-            {error && <div className="message message-error">{error}</div>}
-
-            {chores.length === 0 ? (
-                <div className="empty-state">
-                    <div className="empty-state-icon">📋</div>
-                    <p className="empty-state-text">No chores yet. Add one to get started!</p>
-                </div>
-            ) : (
-                <>
-                    <ul className="list">
-                        {(() => {
-                            const filtered = chores.filter((chore) => {
-                                const q = search.trim().toLowerCase();
-                                const matchesSearch = !q || chore.title?.toLowerCase().includes(q);
-                                const matchesStatus =
-                                    filterStatus === "all"
-                                        ? true
-                                        : filterStatus === "completed"
-                                            ? !!chore.completed
-                                            : !chore.completed;
-                                const matchesAssignee =
-                                    filterAssignee === "all"
-                                        ? true
-                                        : filterAssignee === "unassigned"
-                                            ? !chore.assignedTo
-                                            : chore.assignedTo?._id === filterAssignee || chore.assignedTo === filterAssignee;
-
-                                return matchesSearch && matchesStatus && matchesAssignee;
-                            });
-                            const startIndex = (currentPage - 1) * itemsPerPage;
-                            const endIndex = startIndex + itemsPerPage;
-                            const paginatedChores = filtered.slice(startIndex, endIndex);
-
-                            return paginatedChores.map((chore) => (
-                            <li key={chore._id} className={`list-item ${chore.completed ? "completed" : ""}`}>
-                                <div className="list-item-content">
-                                    <div className={`list-item-title ${chore.completed ? "list-item-completed" : ""}`}>
-                                        {chore.title}
-                                    </div>
-                                    <div className="list-item-meta">
-                                        {chore.assignedTo ? (
-                                            <span className="list-item-badge">
-                                                👤 {chore.assignedTo.displayName || (chore.assignedTo.email ? chore.assignedTo.email.split("@")[0] : "Roommate")}
-                                            </span>
-                                        ) : (
-                                            <span className="list-item-badge" style={{ opacity: 0.6 }}>Unassigned</span>
-                                        )}
-                                        {chore.completed && <span style={{ color: "var(--success)" }}>✓ Completed</span>}
-                                    </div>
-                                </div>
-                                <div className="list-item-actions">
-                                    <button onClick={() => toggleComplete(chore)} className={`btn ${chore.completed ? "btn-secondary" : "btn-success"}`}>
-                                        {chore.completed ? "Undo" : "Done"}
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            setEditingChoreId(chore._id);
-                                            setTitle(chore.title);
-                                            setAssignedTo(chore.assignedTo?._id || chore.assignedTo || "");
-                                        }}
-                                        className="btn btn-secondary"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button onClick={() => handleDeleteChore(chore._id)} className="btn btn-danger">
-                                        Delete
-                                    </button>
-                                </div>
-                            </li>
-                            ));
-                        })()}
-                    </ul>
-                    {(() => {
-                        const filtered = chores.filter((chore) => {
-                            const q = search.trim().toLowerCase();
-                            const matchesSearch = !q || chore.title?.toLowerCase().includes(q);
-                            const matchesStatus =
-                                filterStatus === "all" ? true : filterStatus === "completed" ? !!chore.completed : !chore.completed;
-                            const matchesAssignee =
-                                filterAssignee === "all"
-                                    ? true
-                                    : filterAssignee === "unassigned"
-                                        ? !chore.assignedTo
-                                        : chore.assignedTo?._id === filterAssignee || chore.assignedTo === filterAssignee;
-                            return matchesSearch && matchesStatus && matchesAssignee;
-                        });
-                        const totalPages = Math.ceil(filtered.length / itemsPerPage);
-                        if (totalPages <= 1) return null;
-
-                        return (
-                            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "0.5rem", marginTop: "1.5rem" }}>
-                                <button
-                                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                                    disabled={currentPage === 1}
-                                    className="btn btn-secondary"
-                                    style={{ opacity: currentPage === 1 ? 0.5 : 1, cursor: currentPage === 1 ? "not-allowed" : "pointer" }}
-                                >
-                                    ← Prev
-                                </button>
-                                {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                                    <button
-                                        key={page}
-                                        onClick={() => setCurrentPage(page)}
-                                        className={`btn ${currentPage === page ? "btn-primary" : "btn-secondary"}`}
-                                        style={{ minWidth: "40px" }}
-                                    >
-                                        {page}
-                                    </button>
-                                ))}
-                                <button
-                                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                                    disabled={currentPage === totalPages}
-                                    className="btn btn-secondary"
-                                    style={{ opacity: currentPage === totalPages ? 0.5 : 1, cursor: currentPage === totalPages ? "not-allowed" : "pointer" }}
-                                >
-                                    Next →
-                                </button>
-                            </div>
-                        );
-                    })()}
-                </>
-            )}
-        </div>
+      <StatusMessage variant="error" className="chores__notice">
+        {loadError}
+        <Button variant="secondary" onClick={() => {
+          setLoadError("");
+          setChores(null);
+          setRetry(retry + 1);
+        }}>Retry</Button>
+      </StatusMessage>
     );
+  }
+  if (!chores) return <p role="status" className="loading">Loading chores…</p>;
+
+  const query = filters.search.trim().toLowerCase();
+  const assignee = filters.mine ? currentUserId : filters.assignee;
+  const filtered = chores.filter((chore) => {
+    if (!chore.title.toLowerCase().includes(query)) return false;
+    if (assignee !== "all" && assigneeId(chore) !== assignee) return false;
+    if (filters.status === "overdue") return isOverdue(chore);
+    if (filters.status === "completed") return chore.completed;
+    if (filters.status === "open") return !chore.completed;
+    return true;
+  });
+  const pages = Math.ceil(filtered.length / PAGE_SIZE);
+  const currentPage = Math.min(page, pages || 1);
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const memberOptions = roommates.map((member) => (
+    <option key={member._id} value={member._id}>{memberName(member)}</option>
+  ));
+
+  return (
+    <div className="chores">
+      <Card as="form" className="chores__form" aria-label={draft.id ? "Edit chore" : "New chore"} onSubmit={save}>
+        <label>
+          Chore title
+          <input ref={titleInput} id="chore-title" className="form-input" placeholder="Take out the recycling"
+            required maxLength={100} disabled={busy} value={draft.title}
+            onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        </label>
+        <label>
+          Assigned to
+          <select className="form-select" disabled={busy} value={draft.assignedTo}
+            onChange={(e) => setDraft({ ...draft, assignedTo: e.target.value })}>
+            <option value="">Unassigned</option>
+            {memberOptions}
+          </select>
+        </label>
+        <label>
+          Due date
+          <input type="date" className="form-input" value={draft.dueDate} disabled={busy}
+            onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} />
+        </label>
+        <div className="chores__actions">
+          <Button type="submit" disabled={busy}>{draft.id ? "Save changes" : "Add chore"}</Button>
+          {draft.id && <Button variant="secondary" disabled={busy} onClick={() => setDraft(emptyDraft)}>Cancel</Button>}
+        </div>
+      </Card>
+      {notice && <StatusMessage variant={notice.variant} className="chores__notice">{notice.message}</StatusMessage>}
+      <Card as="section" className="chores__panel" aria-label="Chore list">
+        <div className="chores__toolbar">
+          <div className="chores__scope" role="group" aria-label="Show chores">
+            <Button variant="secondary" aria-pressed={!filters.mine}
+              onClick={() => filterBy({ mine: false, assignee: "all" })}>Household</Button>
+            <Button variant="secondary" aria-pressed={filters.mine} disabled={!currentUserId}
+              onClick={() => filterBy({ mine: true, assignee: "all" })}>My chores</Button>
+          </div>
+          <span role="status">{filtered.length} {filtered.length === 1 ? "chore" : "chores"}</span>
+        </div>
+        <div className="chores__filters">
+          <input type="search" className="form-input" aria-label="Search chores" placeholder="Search chores"
+            value={filters.search} onChange={(e) => filterBy({ search: e.target.value })} />
+          <select className="form-select" aria-label="Status" value={filters.status}
+            onChange={(e) => filterBy({ status: e.target.value })}>
+            <option value="all">All statuses</option>
+            <option value="open">Open</option>
+            <option value="overdue">Overdue</option>
+            <option value="completed">Completed</option>
+          </select>
+          {!filters.mine && (
+            <select className="form-select" aria-label="Filter by assignee" value={filters.assignee}
+              onChange={(e) => filterBy({ assignee: e.target.value })}>
+              <option value="all">All assignees</option>
+              <option value="">Unassigned</option>
+              {memberOptions}
+            </select>
+          )}
+          <Button variant="secondary" onClick={() => filterBy(allChores)}>Clear filters</Button>
+        </div>
+
+        {!chores.length ? (
+          <EmptyState title="No chores yet" description="Add a chore above to start sharing tasks." />
+        ) : !filtered.length ? (
+          <EmptyState title="No matching chores" description="Clear the filters to see all household chores." />
+        ) : (
+          <ul className="chores__list">
+            {filtered.slice(start, start + PAGE_SIZE).map((chore) => {
+              const status = chore.completed ? "Completed" : isOverdue(chore) ? "Overdue" : "Open";
+              const member = roommates.find((person) => person._id === assigneeId(chore)) || chore.assignedTo;
+              return (
+                <li key={chore._id}>
+                  <div className="chores__details">
+                    <strong>{chore.title}</strong>
+                    <div className="chores__meta">
+                      <span className="chores__badge" data-status={status}>{status}</span>
+                      <span>{member ? memberName(member) : "Unassigned"}</span>
+                      {chore.dueDate && <time dateTime={dateKey(chore.dueDate)}>Due {formatDueDate(chore.dueDate)}</time>}
+                    </div>
+                  </div>
+                  <div className="chores__actions" role="group" aria-label={chore.title}>
+                    <Button variant={chore.completed ? "secondary" : "success"} disabled={busy}
+                      onClick={() => mutate(() => update(chore._id, { completed: !chore.completed }),
+                        chore.completed ? "Chore reopened." : "Chore completed.")}>
+                      {chore.completed ? "Undo" : "Done"}
+                    </Button>
+                    <Button variant="secondary" disabled={busy} onClick={() => edit(chore)}>Edit</Button>
+                    <Button variant="danger" disabled={busy} onClick={() => {
+                      setPendingDelete(chore);
+                      dialog.current.showModal();
+                    }}>Delete</Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {pages > 1 && (
+          <nav aria-label="Chore pages" className="chores__pages">
+            <Button variant="secondary" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+            <span aria-live="polite">Page {currentPage} of {pages}</span>
+            <Button variant="secondary" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Next</Button>
+          </nav>
+        )}
+      </Card>
+      <dialog className="chores__dialog" ref={dialog} aria-labelledby="delete-title" aria-describedby="delete-description"
+        onClose={() => setPendingDelete(null)}>
+        <h3 id="delete-title">Delete chore?</h3>
+        <p id="delete-description">“{pendingDelete?.title}” will be permanently removed for everyone in this household.</p>
+        <div className="chores__actions">
+          <Button variant="secondary" onClick={() => dialog.current.close()}>Cancel</Button>
+          <Button variant="danger" onClick={remove}>Delete</Button>
+        </div>
+      </dialog>
+    </div>
+  );
 }
 
 export default ChoresSection;

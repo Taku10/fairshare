@@ -294,6 +294,7 @@ function FairShareApp() {
         {activeHousehold && activeTab === "chores" && (
           <ChoresSection
             key={`chores-${activeHouseholdId}`}
+            currentUserId={profile?._id}
             householdId={activeHouseholdId}
             roommates={activeHousehold.members || []}
             onHouseholdAccessError={handleHouseholdAccessError}
