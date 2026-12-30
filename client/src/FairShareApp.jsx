@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "./AuthContext";
-import { apiDelete, apiGet, apiPost } from "./api";
+import { apiGet } from "./api";
 import CalendarSection from "./components/CalendarSection";
 import ChatSection from "./components/ChatSection";
 import ChoresSection from "./components/ChoresSection";
 import ExpensesSection from "./components/ExpensesSection";
 import Button from "./components/Button";
-import Card from "./components/Card";
+import HouseholdInvites from "./components/HouseholdInvites";
 import HouseholdOnboarding from "./components/HouseholdOnboarding";
 import PageHeader from "./components/PageHeader";
 import OverviewSection from "./components/OverviewSection";
@@ -25,11 +25,7 @@ function FairShareApp() {
   const [activeHouseholdId, setActiveHouseholdId] = useState("");
   const [householdsLoading, setHouseholdsLoading] = useState(true);
   const [householdError, setHouseholdError] = useState("");
-  const [newHouseholdName, setNewHouseholdName] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
-  const [householdAction, setHouseholdAction] = useState("");
-  const householdActionLoading = Boolean(householdAction);
-  const [inviteMessage, setInviteMessage] = useState("");
+  const requestSequence = useRef(0);
   const { currentUser, logout } = useAuth();
   const householdStorageKey = `fairshare:active-household:${currentUser?.uid || ""}`;
 
@@ -43,9 +39,11 @@ function FairShareApp() {
   }, []);
 
   const loadHouseholds = useCallback(async (preferredId) => {
+    const requestId = ++requestSequence.current;
     try {
       setHouseholdsLoading(true);
       const res = await apiGet("/households");
+      if (requestId !== requestSequence.current) return;
       const nextHouseholds = Array.isArray(res.data) ? res.data : [];
       setHouseholds(nextHouseholds);
       setActiveHouseholdId((currentId) => {
@@ -60,10 +58,11 @@ function FairShareApp() {
       });
       setHouseholdError("");
     } catch (err) {
+      if (requestId !== requestSequence.current) return;
       console.error("Failed to load households", err);
       setHouseholdError("Failed to load your households. Please try again.");
     } finally {
-      setHouseholdsLoading(false);
+      if (requestId === requestSequence.current) setHouseholdsLoading(false);
     }
   }, [householdStorageKey]);
 
@@ -96,90 +95,30 @@ function FairShareApp() {
   const isHouseholdOwner = Boolean(profile?._id) &&
     String(activeHousehold?.createdBy?._id || activeHousehold?.createdBy) === String(profile._id);
 
-  const showOnboarding = !householdsLoading && households.length === 0 && !householdError;
+  const showOnboarding = activeTab === "onboarding" ||
+    (!householdsLoading && households.length === 0 && !householdError);
 
   function selectHousehold(householdId) {
+    if (householdId === "add") {
+      setActiveTab("onboarding");
+      return;
+    }
+    if (showOnboarding) setActiveTab("overview");
     setActiveHouseholdId(householdId);
-    setInviteMessage("");
-    if (householdId) window.localStorage.setItem(householdStorageKey, householdId);
+    window.localStorage.setItem(householdStorageKey, householdId);
   }
 
-  const handleHouseholdAccessError = useCallback(async () => {
-    await loadHouseholds();
+  const handleHouseholdAccessError = useCallback(() => {
+    // Clear inaccessible data even if refreshing the list fails.
+    setHouseholds([]);
+    setActiveHouseholdId("");
+    return loadHouseholds();
   }, [loadHouseholds]);
 
-  async function handleCreateHousehold(event) {
-    event.preventDefault();
-    const name = newHouseholdName.trim();
-    if (!name) return;
-    try {
-      setHouseholdAction("create");
-      setHouseholdError("");
-      const res = await apiPost("/households", { name });
-      setNewHouseholdName("");
-      await loadHouseholds(res.data._id);
-    } catch (err) {
-      console.error("Failed to create household", err);
-      setHouseholdError(err.response?.data?.error || "Could not create household.");
-    } finally {
-      setHouseholdAction("");
-    }
-  }
-
-  async function handleJoinHousehold(event) {
-    event.preventDefault();
-    const code = inviteCode.trim();
-    if (!code) return;
-    try {
-      setHouseholdAction("join");
-      setHouseholdError("");
-      const res = await apiPost(`/households/join/${encodeURIComponent(code)}`);
-      setInviteCode("");
-      await loadHouseholds(res.data._id);
-    } catch (err) {
-      console.error("Failed to join household", err);
-      setHouseholdError(err.response?.data?.error || "Could not join household. Check the invite code and try again.");
-    } finally {
-      setHouseholdAction("");
-    }
-  }
-
-  async function handleRotateInvite() {
-    try {
-      setHouseholdAction("invite");
-      setHouseholdError("");
-      const res = await apiPost(`/households/${activeHouseholdId}/invite`);
-      setHouseholds((current) =>
-        current.map((household) => household._id === activeHouseholdId
-          ? { ...household, ...res.data }
-          : household)
-      );
-      setInviteMessage("New invite code created. The previous code no longer works.");
-    } catch (err) {
-      console.error("Failed to rotate invite code", err);
-      setHouseholdError(err.response?.data?.error || "Could not create an invite code.");
-    } finally {
-      setHouseholdAction("");
-    }
-  }
-
-  async function handleRevokeInvite() {
-    try {
-      setHouseholdAction("invite");
-      setHouseholdError("");
-      await apiDelete(`/households/${activeHouseholdId}/invite`);
-      setHouseholds((current) =>
-        current.map((household) => household._id === activeHouseholdId
-          ? { ...household, codeExpiresAt: new Date().toISOString() }
-          : household)
-      );
-      setInviteMessage("Invite code revoked.");
-    } catch (err) {
-      console.error("Failed to revoke invite code", err);
-      setHouseholdError(err.response?.data?.error || "Could not revoke the invite code.");
-    } finally {
-      setHouseholdAction("");
-    }
+  function updateInvite(householdId, invite) {
+    setHouseholds((current) => current.map((household) =>
+      household._id === householdId ? { ...household, ...invite } : household
+    ));
   }
 
   const handleProfileClose = () => {
@@ -217,7 +156,7 @@ function FairShareApp() {
                 <select
                   id="active-household"
                   className="form-select"
-                  value={activeHouseholdId}
+                  value={activeTab === "onboarding" ? "add" : activeHouseholdId}
                   onChange={(event) => selectHousehold(event.target.value)}
                   disabled={householdsLoading || households.length === 0}
                 >
@@ -225,6 +164,7 @@ function FairShareApp() {
                   {households.map((household) => (
                     <option key={household._id} value={household._id}>{household.name}</option>
                   ))}
+                  {households.length > 0 && <option value="add">Create or join a household…</option>}
                 </select>
                 <Button
                   variant="logout"
@@ -300,63 +240,7 @@ function FairShareApp() {
           </nav>
         </aside>
         <div className="app-shell__main">
-      {showOnboarding ? null : (
-      <Card as="section" className="household-actions" aria-label="Household actions">
-        {householdError && <StatusMessage variant="error">{householdError}</StatusMessage>}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.75rem" }}>
-          <form onSubmit={handleCreateHousehold} style={{ display: "flex", flex: "1 1 260px", gap: "0.5rem" }}>
-            <input
-              aria-label="New household name"
-              className="form-input"
-              maxLength={100}
-              placeholder="New household name"
-              value={newHouseholdName}
-              onChange={(event) => setNewHouseholdName(event.target.value)}
-            />
-            <Button type="submit" loading={householdAction === "create"} loadingLabel="Creating household" disabled={householdActionLoading || !newHouseholdName.trim()}>
-              Create
-            </Button>
-          </form>
-          <form onSubmit={handleJoinHousehold} style={{ display: "flex", flex: "1 1 260px", gap: "0.5rem" }}>
-            <input
-              aria-label="Household invite code"
-              className="form-input"
-              maxLength={10}
-              placeholder="Invite code"
-              value={inviteCode}
-              onChange={(event) => setInviteCode(event.target.value.toUpperCase())}
-            />
-            <Button type="submit" variant="secondary" loading={householdAction === "join"} loadingLabel="Joining household" disabled={householdActionLoading || !inviteCode.trim()}>
-              Join
-            </Button>
-          </form>
-        </div>
-        {activeHousehold && isHouseholdOwner && (
-          <div style={{ marginTop: "0.75rem" }}>
-            <strong>Invite code: </strong>
-            {activeHousehold.code && new Date(activeHousehold.codeExpiresAt) > new Date()
-              ? <code>{activeHousehold.code}</code>
-              : <span>No active invite code</span>}
-            {activeHousehold.codeExpiresAt && (
-              <span style={{ marginLeft: "0.5rem", color: "var(--text-light)" }}>
-                Expires {new Date(activeHousehold.codeExpiresAt).toLocaleDateString()}
-              </span>
-            )}
-            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
-              <Button variant="secondary" onClick={handleRotateInvite} loading={householdAction === "invite"} loadingLabel="Updating invitation">
-                Rotate code
-              </Button>
-              {activeHousehold.code && new Date(activeHousehold.codeExpiresAt) > new Date() && (
-                <Button variant="secondary" onClick={handleRevokeInvite} disabled={householdActionLoading}>
-                  Revoke code
-                </Button>
-              )}
-            </div>
-            {inviteMessage && <p role="status">{inviteMessage}</p>}
-          </div>
-        )}
-      </Card>
-      )}
+      {householdError && <StatusMessage variant="error">{householdError}</StatusMessage>}
 
       {/* Profile Modal */}
       {showProfile && (
@@ -383,7 +267,10 @@ function FairShareApp() {
 
       <main className="content">
         {showOnboarding ? (
-          <HouseholdOnboarding onComplete={(householdId) => loadHouseholds(householdId)} />
+          <HouseholdOnboarding onComplete={(householdId) => {
+            setActiveTab("overview");
+            loadHouseholds(householdId);
+          }} />
         ) : (
           <PageHeader title={activePage.title} description={activePage.description} />
         )}
@@ -418,6 +305,14 @@ function FairShareApp() {
             householdId={activeHouseholdId}
             roommates={activeHousehold.members || []}
             onHouseholdAccessError={handleHouseholdAccessError}
+          />
+        )}
+        {activeHousehold && activeTab === "roommates" && isHouseholdOwner && (
+          <HouseholdInvites
+            key={activeHouseholdId}
+            household={activeHousehold}
+            onChange={updateInvite}
+            onAccessError={handleHouseholdAccessError}
           />
         )}
         {activeHousehold && activeTab === "roommates" && (
