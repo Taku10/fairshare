@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiGet } from "../api";
+import { formatDueDate, isOverdue } from "../choreDates";
 import Button from "./Button";
 import Card from "./Card";
 import StatusMessage from "./StatusMessage";
@@ -13,18 +14,13 @@ function formatDate(value) {
 }
 
 function OverviewSection({ householdId, household, currentUserId, isOwner, onNavigate, onHouseholdAccessError }) {
-  const [chores, setChores] = useState([]);
-  const [balance, setBalance] = useState(0);
-  const [events, setEvents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [overview, setOverview] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      setLoading(true);
-      setError("");
       try {
         const [choresRes, balanceRes, eventsRes] = await Promise.all([
           apiGet(`/households/${householdId}/chores`),
@@ -32,16 +28,15 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
           apiGet(`/households/${householdId}/events/upcoming`),
         ]);
         if (cancelled) return;
-        setChores(Array.isArray(choresRes.data) ? choresRes.data : []);
-        setBalance(balanceRes.data?.[0]?.balance || 0);
-        setEvents(Array.isArray(eventsRes.data) ? eventsRes.data : []);
+        const balance = balanceRes.data?.[0]?.balance;
+        if (!Array.isArray(choresRes.data) || !Number.isFinite(balance) || !Array.isArray(eventsRes.data)) {
+          throw new Error("Incomplete overview");
+        }
+        setOverview({ chores: choresRes.data, balance, events: eventsRes.data });
       } catch (err) {
         if (cancelled) return;
-        console.error("Failed to load overview", err);
-        setError("Could not load your overview. Please try again.");
+        setOverview({ error: true });
         if (err.response?.status === 404) onHouseholdAccessError?.();
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     }
 
@@ -49,15 +44,29 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
     return () => {
       cancelled = true;
     };
-  }, [householdId, onHouseholdAccessError]);
+  }, [householdId, onHouseholdAccessError, attempt]);
 
-  if (loading) return <div className="loading">Loading overview...</div>;
+  if (!overview) return <div className="loading" role="status">Loading overview...</div>;
+  if (overview.error) {
+    return (
+      <div className="overview">
+        <StatusMessage variant="error">Could not load your overview. Please try again.</StatusMessage>
+        <div className="overview__actions">
+          <Button onClick={() => {
+            setOverview(null);
+            setAttempt((value) => value + 1);
+          }}>Retry</Button>
+        </div>
+      </div>
+    );
+  }
+
+  const { chores, balance, events } = overview;
 
   const myOpenChores = chores.filter(
     (chore) => !chore.completed && String(chore.assignedTo?._id || chore.assignedTo) === String(currentUserId)
   );
-  const now = new Date();
-  const overdueCount = myOpenChores.filter((chore) => chore.dueDate && new Date(chore.dueDate) < now).length;
+  const overdueCount = myOpenChores.filter((chore) => isOverdue(chore)).length;
 
   let balanceText = "You are all settled up.";
   let balanceClass = "";
@@ -71,8 +80,6 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
 
   return (
     <div className="overview">
-      {error && <StatusMessage variant="error">{error}</StatusMessage>}
-
       <div className="overview__actions" aria-label="Quick actions">
         <Button onClick={() => onNavigate("chores")}>Add chore</Button>
         <Button variant="secondary" onClick={() => onNavigate("expenses")}>Add expense</Button>
@@ -84,7 +91,9 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
       <div className="overview__grid">
         <Card as="section" className="overview__card" aria-labelledby="overview-chores">
           <h3 id="overview-chores">My open chores</h3>
-          {myOpenChores.length === 0 ? (
+          {!currentUserId ? (
+            <p className="overview__empty">Open Chores to see all assignments.</p>
+          ) : myOpenChores.length === 0 ? (
             <p className="overview__empty">Nothing assigned to you. Nice work!</p>
           ) : (
             <>
@@ -95,7 +104,7 @@ function OverviewSection({ householdId, household, currentUserId, isOwner, onNav
                 {myOpenChores.slice(0, 5).map((chore) => (
                   <li key={chore._id}>
                     <span>{chore.title}</span>
-                    {chore.dueDate && <span className="overview__meta">Due {formatDate(chore.dueDate)}</span>}
+                    {chore.dueDate && <span className="overview__meta">Due {formatDueDate(chore.dueDate)}</span>}
                   </li>
                 ))}
               </ul>

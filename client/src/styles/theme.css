@@ -19,8 +19,9 @@
   --color-surface: #ffffff;
   --color-surface-muted: #f4f2ef;
   --color-text: #252525;
-  --color-text-muted: #737373;
+  --color-text-muted: #6b6763;
   --color-border: #e9e6e2;
+  --color-control-border: #88817b;
   --color-focus: var(--color-action);
 
   --color-success: #276749;
@@ -102,6 +103,7 @@
   --color-text: #f5f2ee;
   --color-text-muted: #c0bbb5;
   --color-border: #403c38;
+  --color-control-border: #8f8780;
   --color-focus: #f0a06c;
 
   --color-success: #8ed0a8;

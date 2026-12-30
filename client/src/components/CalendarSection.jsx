@@ -479,8 +479,8 @@ function CalendarSection({ householdId, roommates, onHouseholdAccessError }) {
                             </div>
 
                             <div className="form-group">
-                                <label>Type</label>
-                                <select value={eventType} onChange={(e) => setEventType(e.target.value)}>
+                                <label htmlFor="event-type">Type</label>
+                                <select id="event-type" value={eventType} onChange={(e) => setEventType(e.target.value)}>
                                     <option value="other">Other</option>
                                     <option value="party">Party</option>
                                     <option value="guest">Guest Visit</option>
@@ -683,6 +683,7 @@ function CalendarSection({ householdId, roommates, onHouseholdAccessError }) {
                         <h3>{viewMode === "upcoming" ? "Upcoming Events" : "All Events"}</h3>
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
                             <select 
+                                aria-label="Filter by event type"
                                 value={filterType} 
                                 onChange={(e) => setFilterType(e.target.value)}
                                 className="filter-select"

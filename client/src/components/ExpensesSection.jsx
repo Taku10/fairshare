@@ -147,7 +147,7 @@ function ExpensesSection({ householdId, roommates, onHouseholdAccessError }) {
             />
             <h2>Expenses</h2>
             <p style={{ color: "var(--text-light)", marginBottom: "1.5rem" }}>
-                Add roommates in the Roommates tab first, then log expenses here and see who owes who.
+                Invite people in Members, then record what you paid and who shared the cost.
             </p>
 
             <form onSubmit={handleAddExpense} className="form-group" style={{ flexDirection: "column" }}>
@@ -170,6 +170,7 @@ function ExpensesSection({ householdId, roommates, onHouseholdAccessError }) {
                         step="0.01"
                     />
                     <select
+                        aria-label="Paid by"
                         value={paidBy}
                         onChange={(e) => setPaidBy(e.target.value)}
                         className="form-select"
@@ -205,6 +206,7 @@ function ExpensesSection({ householdId, roommates, onHouseholdAccessError }) {
                 <div style={{ marginTop: "1rem" }}>
                     <strong style={{ display: "block", marginBottom: "0.5rem" }}>Split between:</strong>
                     <select
+                        aria-label="Add a member to the split"
                         value=""
                         onChange={(e) => {
                             const id = e.target.value;

@@ -191,3 +191,17 @@ test('validates IDs and required fields', async (t) => {
   assert.equal((await call('POST', base(householdA), userA, { title: '   ' })).status, 400);
   assert.equal((await call('POST', base(householdA), userA, { title: 'x', assignedTo: 'nope' })).status, 400);
 });
+
+test('members can set a calendar date, then clear the due date and assignee', async (t) => {
+  const { call } = await setup(t);
+  const created = await call('POST', base(householdA), userA, {
+    title: 'Water plants', assignedTo: String(userA2), dueDate: '2027-01-01',
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.dueDate, '2027-01-01T00:00:00.000Z');
+  const path = `${base(householdA)}/${created.body._id}`;
+  const updated = await call('PUT', path, userA, { assignedTo: null, dueDate: null });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.assignedTo, null);
+  assert.equal(updated.body.dueDate, null);
+});

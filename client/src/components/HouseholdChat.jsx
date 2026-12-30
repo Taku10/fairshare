@@ -40,7 +40,7 @@ function HouseholdChat({
 
     const setupSocket = async () => {
       const token = await auth.currentUser?.getIdToken();
-      if (!token) return; // user signed out mid-session
+      if (!active || !token) return; // user signed out mid-session
       const socket = io(SOCKET_URL, {
         auth: { token },
       });

@@ -369,6 +369,7 @@
 
 .modal-content .form-group {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 0.5rem;
   margin-bottom: 1rem;
@@ -382,27 +383,9 @@
   letter-spacing: 0.5px;
 }
 
-.modal-content .form-group input,
-.modal-content .form-group select,
-.modal-content .form-group textarea {
-  padding: 0.875rem 1rem;
-  border: 2px solid var(--border);
-  border-radius: 10px;
-  font-size: 1rem;
-  font-family: inherit;
-  transition: border-color var(--duration-fast) var(--ease-smooth), background-color var(--duration-fast) var(--ease-smooth), box-shadow var(--duration-fast) var(--ease-smooth);
-  background: var(--bg);
-  color: var(--text);
+.modal-content .form-group > :is(input, select, textarea) {
+  min-width: 0;
   width: 100%;
-  box-sizing: border-box;
-}
-
-.modal-content .form-group input:focus,
-.modal-content .form-group select:focus,
-.modal-content .form-group textarea:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: var(--focus-ring);
 }
 
 .modal-content .form-group textarea {
@@ -565,25 +548,8 @@
   gap: 0.5rem;
 }
 
-.filter-select {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--text);
-  font-size: 0.95rem;
-  cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-smooth), box-shadow var(--duration-fast) var(--ease-smooth);
-}
-
 .filter-select:hover {
-  border-color: var(--primary);
-}
-
-.filter-select:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: var(--focus-ring);
+  border-color: var(--color-action);
 }
 
 .roommate-chips {

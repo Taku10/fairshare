@@ -2,7 +2,7 @@
 
 FairShare is a full-stack household coordination app for managing chores, shared expenses, events, members, and chat in one place.
 
-> **Release status:** `v0.3.0` multi-household isolation is in progress. Household-scoped APIs and a global active-household selector are implemented; end-to-end isolation coverage and release validation remain. See [migration instructions](docs/MIGRATION.md).
+> **Release status** — [v0.3.0](https://github.com/Taku10/fair-share/releases/tag/v0.3.0) is a prerelease. The v0.4.0 household interface is in development. Verify [migration and rollout](docs/releases/v0.3.0.md) for each deployment before admitting unrelated households.
 
 Household documents temporarily remain in MongoDB's `rooms` collection. Existing production data must be backed up and migrated before it is accessible through the household-scoped APIs. Legacy chat `roomId` records remain compatible until a later cleanup.
 
@@ -59,6 +59,7 @@ See:
 - [Development guide](docs/DEVELOPMENT.md) for full setup details
 - [API reference](docs/API.md) for endpoint details
 - [Architecture](docs/ARCHITECTURE.md) for application and deployment boundaries
+- [v0.3.0 release notes](docs/releases/v0.3.0.md) for isolation tests and rollout requirements
 - [v0.2.0 release notes](docs/releases/v0.2.0.md) for included changes and known limitations
 - [v0.1.0 release notes](docs/releases/v0.1.0.md) for the initial preview
 
